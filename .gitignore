@@ -1,0 +1,99 @@
+# Virtual environments
+.venv/
+venv/
+
+# Python cache/artifacts
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+
+# Tool caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Env and secrets
+.env
+.env.*
+*.env
+*.env.*
+!.env.example
+.studyforge_secret*
+*.pem
+*.key
+*.p12
+*.pfx
+.aws/
+.agents/
+.codex/
+
+# ChromaDB persistent storage
+chroma_db/
+
+# OS/editor files
+.DS_Store
+.vscode/
+
+# Local application data
+data/corpus_forge.db
+data/uploads/*
+!data/uploads/.gitkeep
+
+# Local QA/demo snapshots
+*_response.html
+served_*.css
+served_*.js
+stats.json
+sample_test_doc.txt
+
+# StudyForge local private data
+/data/
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+.studyforge_secret
+/.playwright-cli/
+/output/
+
+# All private runtime data, databases and uploads (including sidecars)
+data/
+uploads/
+studyforge_uploads/
+*.sqlite*
+*.db-*
+*.db-journal
+
+# Local documents and archives are not application source
+*.pdf
+*.docx
+*.doc
+*.xlsx
+*.zip
+*.7z
+*.rar
+*.tar
+*.gz
+
+# Generated outputs, caches and local scratch files
+node_modules/
+dist/
+build/
+htmlcov/
+.coverage*
+coverage.xml
+*.egg-info/
+*.log
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+~$*
+/tmp/
+/temp/
+/test-results/
+/playwright-report/

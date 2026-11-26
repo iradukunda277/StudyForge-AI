@@ -1,0 +1,41 @@
+STUDYFORGE AI — LOCAL CHATBOT
+
+1. Install Python 3.13 and enable the Python launcher/PATH.
+2. Open PowerShell in this StudyForge_AI folder.
+3. Run:
+
+   py -3.13 -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   .\.venv\Scripts\python.exe run.py
+
+4. Open http://127.0.0.1:5055.
+
+run.py is the only active launcher. The former Flask app and duplicate launchers were
+permanently removed after dependency verification.
+
+NVIDIA CHAT AND SEMANTIC RAG
+
+Copy .env.example to .env and add your private server key. The verified models are:
+
+  Chat:       nvidia/nemotron-3.5-lightning-30b-a3b
+  Embeddings: nvidia/nemotron-3-embed-1b
+
+Never paste a key into the browser or commit .env. The browser asks for consent before
+the first AI message in every conversation. Use the composer's + button to upload a PDF
+or choose a reusable Library document.
+
+TESTS
+
+Credential-free mocked suite:
+
+  .\.venv\Scripts\python.exe -m pytest -q
+
+Explicit live provider check (may incur usage):
+
+  .\.venv\Scripts\python.exe tools\verify_submission.py --output data\verification\chatbot-rebuild-live.json
+
+Read README.md, TEST_RESULTS.md, docs\DEMO_SCRIPT.md and
+docs\SUBMISSION_CHECKLIST.md before recording or publishing.
+
+This is a local demo, not a production account service. Nothing is automatically
+published, emailed, applied, deployed or submitted.

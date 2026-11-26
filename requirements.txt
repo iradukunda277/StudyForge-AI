@@ -1,0 +1,11 @@
+# StudyForge AI: one FastAPI chatbot with local persistence and optional NVIDIA RAG.
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+python-multipart>=0.0.20,<1
+python-dotenv>=1.2,<2
+itsdangerous>=2.1,<3
+pydantic>=2,<3
+pypdf>=4.3,<7
+python-docx>=1.1,<2
+pytest>=8,<10
+httpx>=0.27,<1

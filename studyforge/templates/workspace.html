@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101827">
+  <title>StudyForge AI</title>
+  <meta name="description" content="A conversational NVIDIA study assistant with optional document-grounded answers.">
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <script src="/assets/theme-init.js"></script>
+  <link rel="stylesheet" href="/assets/vendor/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/assets/vendor/katex.min.css">
+  <link rel="stylesheet" href="/assets/vendor/highlight-dark.min.css">
+  <link rel="stylesheet" href="/assets/workspace.css">
+</head>
+<body>
+  <div class="app-frame">
+    <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+      <div class="brand-row">
+        <img src="/assets/favicon.svg" alt="" class="brand-logo">
+        <strong>StudyForge AI</strong>
+        <button class="icon-button sidebar-close" id="sidebarClose" aria-label="Close navigation"><i class="bi bi-x-lg"></i></button>
+      </div>
+
+      <nav class="primary-nav">
+        <button class="nav-button primary" id="newChat"><i class="bi bi-pencil-square"></i><span>New chat</span></button>
+        <button class="nav-button" data-view="library"><i class="bi bi-bookshelf"></i><span>Library</span></button>
+      </nav>
+
+      <div class="sidebar-rule"></div>
+      <label class="conversation-search">
+        <i class="bi bi-search"></i>
+        <input id="chatSearch" type="search" placeholder="Search conversations" aria-label="Search conversations">
+      </label>
+      <p class="sidebar-label">Recent chats</p>
+      <div class="recent-chats" id="recentChats" role="list"></div>
+
+      <nav class="utility-nav">
+        <button class="nav-button" data-view="jobs"><i class="bi bi-briefcase"></i><span>Student Jobs</span></button>
+        <button class="nav-button" data-view="settings"><i class="bi bi-sliders"></i><span>Settings</span></button>
+        <button class="nav-button" id="themeToggle" type="button"><i class="bi bi-moon-stars"></i><span>Dark theme</span></button>
+      </nav>
+    </aside>
+
+    <main class="content-shell">
+      <section class="view active chat-view" id="chatView" aria-label="Conversation">
+        <header class="chat-header">
+          <button class="icon-button mobile-menu" id="mobileMenu" aria-label="Open navigation"><i class="bi bi-list"></i></button>
+          <button class="conversation-title" id="conversationTitle" type="button" title="Rename conversation">New conversation</button>
+          <div class="mode-switch" id="modeSwitch" aria-label="Conversation behavior">
+            <button type="button" data-behavior="chat" class="active">Chat</button>
+            <button type="button" data-behavior="study">Study &amp; Learn</button>
+          </div>
+          <div class="header-actions">
+            <button class="icon-button" id="togglePreview" aria-label="Toggle document preview" title="Document preview"><i class="bi bi-layout-sidebar-reverse"></i></button>
+            <button class="icon-button" id="conversationMenu" aria-label="Conversation options"><i class="bi bi-three-dots"></i></button>
+          </div>
+          <div class="conversation-menu hidden" id="conversationMenuPanel">
+            <button id="renameChat"><i class="bi bi-pencil"></i> Rename</button>
+            <button id="deleteChat" class="danger"><i class="bi bi-trash3"></i> Delete conversation</button>
+          </div>
+        </header>
+
+        <div class="attachment-strip" id="attachmentStrip" aria-label="Attached documents"></div>
+
+        <div class="messages" id="messages" aria-live="polite">
+          <div class="empty-chat" id="emptyChat">
+            <img src="/assets/favicon.svg" alt="" class="assistant-mark">
+            <h1>Hey! What would you like help with today?</h1>
+            <p>Ask anything, or attach a document for page-cited answers.</p>
+          </div>
+        </div>
+
+        <div class="composer-wrap">
+          <div class="composer-status" id="composerStatus" role="status"></div>
+          <form class="composer" id="chatForm">
+            <textarea id="messageInput" rows="1" maxlength="4000" placeholder="Ask anything…" aria-label="Message StudyForge" required></textarea>
+            <div class="composer-actions">
+              <button class="icon-button attach-button" id="attachButton" type="button" aria-label="Attach files" aria-expanded="false"><i class="bi bi-plus-lg"></i></button>
+              <span class="model-label" id="modelLabel">NVIDIA · Auto</span>
+              <button class="search-toggle" id="searchToggle" type="button" aria-pressed="false" title="Web search: Auto"><i class="bi bi-globe2"></i><span>Web: Auto</span></button>
+              <button class="send-button" id="sendButton" type="submit" aria-label="Send message"><i class="bi bi-arrow-up-circle-fill"></i></button>
+            </div>
+            <div class="attachment-menu hidden" id="attachmentMenu">
+              <label><i class="bi bi-upload"></i> Upload from computer<input id="chatUpload" type="file" accept=".pdf,.docx,.txt,.md,.csv,.py,.js"></label>
+              <button type="button" id="chooseLibrary"><i class="bi bi-bookshelf"></i> Choose from Library</button>
+              <button type="button" id="groundingMode"><i class="bi bi-database-check"></i> Answer mode: Auto</button>
+            </div>
+          </form>
+          <p class="composer-note">StudyForge can make mistakes. Verify important information and cited pages.</p>
+        </div>
+      </section>
+
+      <section class="view page-view" id="libraryView" aria-label="Library">
+        <header class="page-header"><div><span class="eyebrow">YOUR SOURCES</span><h1>Library</h1><p>Upload once, then attach a document to any conversation.</p></div><label class="button upload-button"><i class="bi bi-upload"></i> Upload document<input id="libraryUpload" type="file" accept=".pdf,.docx,.txt,.md,.csv,.py,.js"></label></header>
+        <label class="page-search"><i class="bi bi-search"></i><input id="librarySearch" type="search" placeholder="Search documents"></label>
+        <div class="document-list" id="documentList"></div>
+      </section>
+
+      <section class="view page-view" id="jobsView" aria-label="Student Jobs">
+        <header class="page-header"><div><span class="eyebrow">SOURCED OPPORTUNITIES</span><h1>Student Jobs</h1><p>Search real listings from the configured provider. StudyForge never applies for you.</p></div></header>
+        <form class="job-filters" id="jobsForm">
+          <label>Keywords<input id="jobQuery" placeholder="Python, data, research"></label>
+          <label>Skills<input id="jobSkills" placeholder="Python, SQL, French"></label>
+          <label>Location<input id="jobLocation" value="FR"></label>
+          <label>Work<select id="jobRemote"><option value="remote">Remote</option><option value="any">Any</option><option value="onsite">Onsite</option></select></label>
+          <label>Type<select id="jobType"><option value="internship">Internship</option><option value="part-time">Part-time</option><option value="any">Any</option></select></label>
+          <button class="button" type="submit">Search jobs</button>
+        </form>
+        <p class="page-status" id="jobStatus" role="status"></p>
+        <div class="job-grid" id="jobResults"></div>
+      </section>
+
+      <section class="view page-view" id="settingsView" aria-label="Settings">
+        <header class="page-header"><div><span class="eyebrow">PRIVATE LOCAL WORKSPACE</span><h1>Settings</h1><p>Provider checks and data controls for this browser workspace.</p></div></header>
+        <div class="settings-grid">
+          <article class="settings-card"><i class="bi bi-stars"></i><h2>NVIDIA AI</h2><p id="aiStatus">Checking configuration…</p><button class="button secondary" id="checkAI">Check connection</button></article>
+          <article class="settings-card"><i class="bi bi-globe2"></i><h2>Web search</h2><p id="webSearchStatus">Checking configuration…</p></article>
+          <article class="settings-card"><i class="bi bi-circle-half"></i><h2>Appearance</h2><p>Light and dark themes follow your saved choice, with system preference as the default.</p><button class="button secondary" id="settingsThemeToggle">Switch theme</button></article>
+          <article class="settings-card"><i class="bi bi-shield-lock"></i><h2>Privacy</h2><p>AI consent is requested before the first message in each conversation. Only selected attachments can be retrieved.</p></article>
+          <article class="settings-card"><i class="bi bi-download"></i><h2>Export</h2><p>Download your conversations, document text, and job preferences as private JSON.</p><button class="button secondary" id="exportWorkspace">Export workspace</button></article>
+        </div>
+      </section>
+    </main>
+
+    <aside class="preview-panel hidden" id="previewPanel" aria-label="Document preview">
+      <header><div><span class="eyebrow">DOCUMENT</span><strong id="previewTitle">Preview</strong><small id="previewPage"></small></div><button class="icon-button" id="closePreview" aria-label="Close preview"><i class="bi bi-x-lg"></i></button></header>
+      <div class="preview-content" id="previewContent"><p>Select an attached document or citation to preview it here.</p></div>
+    </aside>
+  </div>
+
+  <dialog id="consentDialog" class="dialog">
+    <form method="dialog" id="consentForm">
+      <i class="bi bi-stars dialog-icon"></i>
+      <h2>Continue with NVIDIA AI?</h2>
+      <p>Your message, recent conversation context, and only the document excerpts needed for this chat may be sent to the configured NVIDIA service. Credentials stay on the server.</p>
+      <div class="dialog-actions"><button value="cancel" class="button secondary">Cancel</button><button value="confirm" class="button" id="confirmConsent">Continue</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="libraryDialog" class="dialog wide-dialog">
+    <form method="dialog" id="libraryPickerForm">
+      <div class="dialog-header"><div><span class="eyebrow">REUSABLE SOURCES</span><h2>Choose from Library</h2></div><button value="cancel" class="icon-button" aria-label="Close"><i class="bi bi-x-lg"></i></button></div>
+      <input id="libraryPickerSearch" class="dialog-search" type="search" placeholder="Search documents">
+      <div id="libraryPickerList" class="picker-list"></div>
+      <div class="dialog-actions"><button value="cancel" class="button secondary">Cancel</button><button value="attach" class="button" id="attachSelected">Attach selected</button></div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="/assets/vendor/marked.min.js"></script>
+  <script src="/assets/vendor/purify.min.js"></script>
+  <script src="/assets/vendor/katex.min.js"></script>
+  <script src="/assets/vendor/highlight.min.js"></script>
+  <script src="/assets/workspace.js"></script>
+</body>
+</html>
