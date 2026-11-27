@@ -13,6 +13,7 @@
     try{response=await fetch(path,{credentials:'same-origin',...options,headers});}
     catch{throw new Error('Cannot connect to StudyForge. Check that run.py is still running.');}
     let body;try{body=await response.json();}catch{throw new Error(`Unexpected server response (${response.status}).`);}
+    if(response.status===401){sessionStorage.removeItem('sf-chat');location.replace('/login');}
     if(!response.ok){const error=new Error(body.error?.message||'Request failed.');error.code=body.error?.code;error.requestId=body.request_id;throw error;}
     return body;
   }
@@ -24,7 +25,7 @@
   function selectedIds(){return chat?.document_ids||pendingDocIds;}
 
   async function bootstrap(){
-    data=await api('/api/bootstrap');renderRecent();renderLibrary();renderSettings();
+    data=await api('/api/bootstrap');H['X-CSRF-Token']=data.csrf_token;$('accountEmail').textContent=data.user.email;renderRecent();renderLibrary();renderSettings();
     if(chat&&!data.conversations.some(item=>item.id===chat.id))chat=null;
     if(!chat&&data.conversations.length)await openChat(data.conversations[0].id);else drawChat();
   }
@@ -51,9 +52,23 @@
     const tasks=uploadTasks.map(task=>chip(task,task.status,false)).join('');$('attachmentStrip').innerHTML=stored+tasks;
   }
   function markdown(text,sources=[]){
-    const rendered=marked.parse(String(text),{gfm:true,breaks:true});let clean=DOMPurify.sanitize(rendered,{USE_PROFILES:{html:true}});
-    for(const source of sources){if(source.label)clean=clean.replaceAll(`[${source.label}]`,`<button class="citation-button" type="button" data-citation="${esc(source.label)}">${esc(source.label)}</button>`);}
-    return clean;
+    const template=document.createElement('template');
+    template.innerHTML=DOMPurify.sanitize(marked.parse(String(text),{gfm:true,breaks:true}),{
+      USE_PROFILES:{html:true},ALLOW_DATA_ATTR:false,SANITIZE_NAMED_PROPS:true,
+      FORBID_TAGS:['style','form','input','button','iframe','object','embed','textarea','img','video','audio','source'],FORBID_ATTR:['style']
+    });
+    const labels=new Set(sources.map(source=>source.label).filter(label=>/^S[1-9]\d*$/.test(label)));
+    const walker=document.createTreeWalker(template.content,NodeFilter.SHOW_TEXT),nodes=[];
+    while(walker.nextNode())if(!walker.currentNode.parentElement?.closest('pre,code,a'))nodes.push(walker.currentNode);
+    for(const node of nodes){
+      const pieces=node.textContent.split(/(\[S\d+\])/g);if(pieces.length===1)continue;
+      const fragment=document.createDocumentFragment();
+      for(const piece of pieces){const label=piece.slice(1,-1);if(labels.has(label)&&piece===`[${label}]`){
+        const button=document.createElement('button');button.className='citation-button';button.type='button';button.dataset.citation=label;button.textContent=label;fragment.append(button);
+      }else fragment.append(document.createTextNode(piece));}node.replaceWith(fragment);
+    }
+    template.content.querySelectorAll('a').forEach(link=>{link.rel='noopener noreferrer';link.target='_blank';});
+    return template.innerHTML;
   }
   function enhance(root){
     root.querySelectorAll('pre code').forEach(node=>hljs.highlightElement(node));
@@ -105,7 +120,7 @@
   async function previewDocument(id,page=1){const doc=documentById(id);if(!doc)return;lastPreview={id,page};$('previewPanel').classList.remove('hidden');$('previewTitle').textContent=doc.filename;$('previewPage').textContent=`Page ${page} of ${doc.pages}`;if(doc.filetype==='.pdf')$('previewContent').innerHTML=`<iframe title="${esc(doc.filename)}" src="/api/v2/documents/${doc.id}/file#page=${Number(page)}&view=FitH"></iframe>`;else{const detail=await api(`/api/v2/documents/${doc.id}`),selected=detail.page_preview.find(item=>item.page===Number(page))||detail.page_preview[0];$('previewContent').innerHTML=`<div class="preview-text">${esc(selected?.text||'No preview text is available.')}</div>`;}}
   function closePreview(){$('previewPanel').classList.add('hidden');}
 
-  function showView(name){document.querySelectorAll('.view').forEach(node=>node.classList.toggle('active',node.id===`${name}View`));document.querySelectorAll('[data-view]').forEach(button=>button.classList.toggle('active',button.dataset.view===name));if(name==='library')renderLibrary();if(name==='jobs')loadJobs();if(name==='settings')renderSettings();closeSidebar();}
+  function showView(name){document.querySelectorAll('.view').forEach(node=>node.classList.toggle('active',node.id===`${name}View`));document.querySelectorAll('[data-view]').forEach(button=>button.classList.toggle('active',button.dataset.view===name));if(name!=='chat')closePreview();if(name==='library')renderLibrary();if(name==='jobs')loadJobs();if(name==='settings')renderSettings();closeSidebar();}
   function closeSidebar(){$('sidebar').classList.remove('open');$('mobileMenu').setAttribute('aria-expanded','false');}
   async function setBehavior(value){draftBehavior=value;if(chat)chat=await api(`/api/v2/chat/sessions/${chat.id}`,{method:'PATCH',body:JSON.stringify({behavior:value})});renderModeControls();}
   async function cycleSearch(){const current=chat?.search_mode||draftSearch,next={auto:'on',on:'off',off:'auto'}[current];draftSearch=next;if(chat)chat=await api(`/api/v2/chat/sessions/${chat.id}`,{method:'PATCH',body:JSON.stringify({search_mode:next})});renderModeControls();status(next==='on'?'Live web search will run for the next question.':next==='off'?'Web search is off.':'Web search will run for current-information questions.');}
@@ -123,6 +138,7 @@
   function resizeInput(){const input=$('messageInput');input.style.height='auto';input.style.height=Math.min(180,input.scrollHeight)+'px';}
 
   function bind(){
+    $('logout').addEventListener('click',()=>act(async()=>{await api('/api/auth/logout',{method:'POST'});sessionStorage.removeItem('sf-chat');document.body.replaceChildren();location.replace('/login');}));
     $('newChat').addEventListener('click',newChat);$('chatSearch').addEventListener('input',renderRecent);$('recentChats').addEventListener('click',e=>{const button=e.target.closest('[data-chat-id]');if(button)act(()=>openChat(button.dataset.chatId));});
     document.querySelectorAll('[data-view]').forEach(button=>button.addEventListener('click',()=>showView(button.dataset.view)));
     $('chatForm').addEventListener('submit',e=>{e.preventDefault();act(()=>send($('messageInput').value));});$('messageInput').addEventListener('input',resizeInput);$('messageInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('chatForm').requestSubmit();}});
@@ -139,5 +155,6 @@
     $('themeToggle').addEventListener('click',toggleTheme);$('settingsThemeToggle').addEventListener('click',toggleTheme);$('mobileMenu').addEventListener('click',()=>{const open=$('sidebar').classList.toggle('open');$('mobileMenu').setAttribute('aria-expanded',String(open));});$('sidebarClose').addEventListener('click',closeSidebar);document.addEventListener('click',e=>{if(!e.target.closest('#conversationMenu,#conversationMenuPanel'))$('conversationMenuPanel').classList.add('hidden');});
   }
 
+  window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
   bind();renderThemeButtons();act(async()=>{await bootstrap();const remembered=sessionStorage.getItem('sf-chat');if(remembered&&data.conversations.some(item=>item.id===remembered))await openChat(remembered);$('messageInput').focus();});
 })();

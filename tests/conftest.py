@@ -1,11 +1,18 @@
 """Hermetic fixtures: automated tests never use real credentials or paid APIs."""
 import os
+import tempfile
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+_startup_root=Path(__file__).resolve().parents[1]/'output'
+_startup_root.mkdir(exist_ok=True)
+os.environ['STUDYFORGE_DATA_DIR']=tempfile.mkdtemp(prefix='security-test-startup-',dir=_startup_root)
+
 from studyforge import core, providers
-from studyforge.server import _limits, app
+from studyforge.server import app
+from tests.helpers import register_browser
 
 
 @pytest.fixture(autouse=True)
@@ -29,8 +36,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(core, 'DATA', tmp_path)
     monkeypatch.setattr(core, 'UPLOADS', tmp_path / 'uploads')
     core.init()
-    _limits.clear()
     with TestClient(app) as browser:
+        register_browser(browser)
         response = browser.get('/api/bootstrap')
         assert response.status_code == 200
         yield browser
@@ -71,5 +78,5 @@ def offline_ai(monkeypatch):
 
 
 @pytest.fixture
-def same_origin_headers():
-    return {'X-StudyForge-Request': '1'}
+def same_origin_headers(client):
+    return {'X-StudyForge-Request': '1','X-CSRF-Token':client.get('/api/auth/session').json()['csrf_token']}

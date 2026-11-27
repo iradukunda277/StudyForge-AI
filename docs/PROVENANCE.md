@@ -48,7 +48,14 @@ runtime files may be published.
 
 ## Competition status
 
-The workspace has no `.git` history. Contributor permission and organizer clearance for
-reuse during the competition window remain unresolved. No Git history was fabricated.
-Nothing was published or submitted. Preserve this file and `docs/AI_DISCLOSURE.md` in any
-future repository or submission.
+The supplied workspace had no `.git` history. On November 27, 2026 (Europe/Paris), the
+owner explicitly authorized initializing an independent repository in the existing
+folder. Its initial source baseline is
+`9b93f02c66cf345681f4a63bd6ddfa3da4f4277b`. That commit records the supplied source at
+initialization; it does not prove the project's original creation date or reconstruct
+earlier history. The configured remote is `iradukunda277/StudyForge-AI`; the security
+work is confined to `feature/security-auth-ai-sandbox`.
+
+Contributor permission and organizer clearance for reuse during the competition window
+remain unresolved. Nothing was published or submitted by this work. Preserve this file
+and `docs/AI_DISCLOSURE.md` in any future repository or submission.

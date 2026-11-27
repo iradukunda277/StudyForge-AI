@@ -19,6 +19,7 @@ _checks = {}
 _check_lock = threading.Lock()
 GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta'
 logger=logging.getLogger(__name__)
+_request_slots=threading.BoundedSemaphore(4)
 
 
 def is_nvidia(url=None):
@@ -186,6 +187,13 @@ def base_url():
 
 
 def _request_json(url, payload, headers):
+    if not _request_slots.acquire(blocking=False):
+        raise ServiceError('ai_busy','AI processing is busy. Please try again shortly.',429)
+    try:return _bounded_request_json(url,payload,headers)
+    finally:_request_slots.release()
+
+
+def _bounded_request_json(url,payload,headers):
     """Bounded transport shared by adapters. Upstream response bodies never escape."""
     started=time.monotonic();phase='response headers'
     try:
@@ -214,7 +222,7 @@ def _request_json(url, payload, headers):
                     if remaining<=0:raise httpx.ReadTimeout('Provider deadline elapsed')
                     response.request.extensions.setdefault('timeout',{})['read']=min(60,remaining)
                 for block in response.iter_bytes():
-                    if payload.get('stream') and time.monotonic()>deadline:raise httpx.ReadTimeout('Provider deadline elapsed')
+                    if time.monotonic()>deadline:raise httpx.ReadTimeout('Provider deadline elapsed')
                     raw.extend(block)
                     if len(raw)>8*1024*1024:raise ServiceError('provider_response','The AI provider returned an oversized response.',502)
         return _streamed_chat(raw) if payload.get('stream') else json.loads(raw)
@@ -342,6 +350,8 @@ def chat_text(system, messages):
             try:
                 choice = result['choices'][0]
                 if choice.get('finish_reason') != 'stop':
+                    raise ValueError()
+                if choice['message'].get('tool_calls') or choice['message'].get('function_call'):
                     raise ValueError()
                 content = choice['message']['content']
             except (KeyError, TypeError, IndexError, ValueError):

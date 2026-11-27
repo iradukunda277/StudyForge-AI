@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import secrets
 import sys
 import tempfile
 import uuid
@@ -74,10 +75,14 @@ def run_live():
             core.DATA = Path(directory)
             core.UPLOADS = core.DATA / 'uploads'
             from fastapi.testclient import TestClient
-            from studyforge.server import _limits, app
+            from studyforge.server import app
             core.init()
-            _limits.clear()
             with TestClient(app) as client:
+                csrf=checked(client.get('/api/auth/session'))['csrf_token']
+                registered=checked(client.post('/api/auth/register',
+                    headers={**H,'X-CSRF-Token':csrf},
+                    json={'email':'live-verifier@example.com','password':secrets.token_urlsafe(24)}),201)
+                H['X-CSRF-Token']=registered['csrf_token']
                 checked(client.get('/api/bootstrap'))
                 chat = checked(client.post('/api/v2/chat/sessions', headers=H, json={
                     'consent': True, 'document_ids': [], 'title': 'New conversation',

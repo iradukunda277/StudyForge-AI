@@ -2,6 +2,13 @@
 
 Verified implementation state: 2026-11-20. This is a local-demo architecture.
 
+Security branch update (2026-11-27): the identity boundary below is historical.
+`studyforge.auth` now owns additive accounts/session/rate-bucket tables. Private APIs
+require a live account session; mutations also require a session-bound CSRF token.
+Legacy owner IDs are preserved without automatic account adoption. Parsing is handled
+by `parser_process` and a standalone `parser_worker`, with tested resource limits but
+no filesystem/network isolation. See [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
+
 ## Runtime boundary
 
 `run.py` is the only active launcher. It starts `studyforge.server:app` on loopback,

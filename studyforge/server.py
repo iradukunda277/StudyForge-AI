@@ -2,25 +2,21 @@
 from __future__ import annotations
 
 import os
-import secrets
-import threading
-import time
 import uuid
-from collections import defaultdict, deque
+import hmac
 from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from itsdangerous import BadSignature, URLSafeSerializer
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import chat, core, jobs, providers, websearch
+from . import auth, chat, core, jobs, providers, websearch
 
 
 app=FastAPI(title='StudyForge AI',version='4.0',docs_url='/api/docs')
@@ -49,20 +45,10 @@ HTML=Path(__file__).resolve().parent/'templates'/'workspace.html'
 app.mount('/assets',StaticFiles(directory=str(STATIC)),name='assets')
 core.init()
 
-secret_path=core.DATA/'.studyforge_secret'
-if os.environ.get('STUDYFORGE_SECRET_KEY'):
-    secret=os.environ['STUDYFORGE_SECRET_KEY']
-elif secret_path.exists():
-    secret=secret_path.read_text().strip()
-else:
-    secret=secrets.token_urlsafe(42)
-    try:
-        secret_path.write_text(secret);secret_path.chmod(0o600)
-    except OSError:pass
-signer=URLSafeSerializer(secret,salt='studyforge-guest-v1')
-
-
-def uid(request:Request):return request.state.uid
+def uid(request:Request):
+    if not request.state.uid:
+        raise providers.ServiceError('authentication_required','Sign in to continue.',401)
+    return request.state.uid
 
 
 def error_response(request,code,message,status):
@@ -92,53 +78,54 @@ async def http_error(request,exc):
     return error_response(request,'request_too_large' if exc.status_code==413 else 'http_error',str(exc.detail),exc.status_code)
 
 
-_limits=defaultdict(deque)
-_limit_lock=threading.Lock()
-
-
 def rate_limit(user,bucket='ai',maximum=30):
-    now=time.monotonic()
-    with _limit_lock:
-        if len(_limits)>2000:
-            for key in list(_limits):
-                if not _limits[key] or _limits[key][-1]<now-60:_limits.pop(key,None)
-        queue=_limits[(user,bucket)]
-        while queue and queue[0]<now-60:queue.popleft()
-        if len(queue)>=maximum:
-            raise providers.ServiceError('rate_limit','Too many requests. Please wait a minute.',429)
-        queue.append(now)
+    auth.consume_rate(user,bucket,maximum)
+
+
+def client_ip(request):
+    # Forwarded headers are deliberately not used as a rate-limit identity.
+    return request.client.host if request.client else 'unknown'
 
 
 @app.middleware('http')
 async def security_and_session(request:Request,call_next):
     request.state.request_id=uuid.uuid4().hex
-    cookie=request.cookies.get('sf_guest','')
-    user_id=None
-    if cookie:
-        try:
-            candidate=signer.loads(cookie)
-            if isinstance(candidate,str) and len(candidate)==32:user_id=candidate
-        except BadSignature:pass
-    new_user=user_id is None
-    if new_user:user_id=secrets.token_hex(16)
-    request.state.uid=user_id
-    if request.method not in ('GET','HEAD','OPTIONS') and request.url.path.startswith('/api/') \
-       and request.headers.get('x-studyforge-request')!='1':
-        return error_response(request,'same_origin_required','Missing same-origin request header',403)
-    if request.method not in ('GET','HEAD','OPTIONS') and request.headers.get('origin'):
-        from urllib.parse import urlsplit
-        if urlsplit(request.headers['origin']).netloc!=request.url.netloc:
-            return error_response(request,'origin_denied','Cross-origin requests are not allowed',403)
-    length=request.headers.get('content-length','0')
-    if not length.isdigit() or len(length)>12 or int(length)>6*1024*1024:
-        return error_response(request,'request_too_large','Request exceeds the upload limit',413)
-    core.get_user(user_id)
-    try:response=await call_next(request)
+    path=request.url.path
+    token=request.cookies.get(auth.COOKIE,'')
+    session=await run_in_threadpool(auth.load_session,token) if path=='/' or path.startswith('/api/') or path in ('/login','/register') else None
+    request.state.session=session
+    request.state.session_token=token if session else None
+    request.state.uid=session['user_id'] if session else None
+    public={'/api/auth/session','/api/auth/login','/api/auth/register'}
+    try:
+        if path.startswith('/api/') and path not in public and not request.state.uid:
+            raise providers.ServiceError('authentication_required','Sign in to continue.',401)
+        length=request.headers.get('content-length','0')
+        if not length.isdigit() or len(length)>12 or int(length)>6*1024*1024:
+            raise providers.ServiceError('request_too_large','Request exceeds the upload limit',413)
+        if request.method not in ('GET','HEAD','OPTIONS') and path.startswith('/api/'):
+            if request.headers.get('x-studyforge-request')!='1':
+                raise providers.ServiceError('same_origin_required','Missing same-origin request header',403)
+            if request.headers.get('origin'):
+                from urllib.parse import urlsplit
+                origin=urlsplit(request.headers['origin'])
+                if (origin.scheme,origin.netloc)!=(request.url.scheme,request.url.netloc):
+                    raise providers.ServiceError('origin_denied','Cross-origin requests are not allowed',403)
+            if request.headers.get('sec-fetch-site')=='cross-site':
+                raise providers.ServiceError('origin_denied','Cross-origin requests are not allowed',403)
+            supplied=request.headers.get('x-csrf-token','')
+            if not session or not hmac.compare_digest(supplied.encode(),auth.csrf_token(token).encode()):
+                raise providers.ServiceError('csrf_failed','Your form expired. Refresh the page and try again.',403)
+        if path.startswith('/api/') and request.state.uid:
+            await run_in_threadpool(auth.consume_rate,client_ip(request),'api-ip',180)
+            if path.endswith('/messages') or path=='/api/v2/ai/check':
+                await run_in_threadpool(auth.consume_rate,client_ip(request),'ai-ip',60)
+        response=await call_next(request)
+    except providers.ServiceError as exc:
+        response=error_response(request,exc.code,exc.message,exc.status)
     except Exception:
         response=error_response(request,'internal_error','An unexpected server error occurred. Retry using the request ID.',500)
-    if new_user:
-        response.set_cookie('sf_guest',signer.dumps(user_id),max_age=60*60*24*180,
-                            httponly=True,samesite='lax',secure=os.getenv('STUDYFORGE_HTTPS','0')=='1',path='/')
+    if response.status_code==429:response.headers['Retry-After']='60'
     response.headers['X-Content-Type-Options']='nosniff'
     response.headers['X-Request-ID']=request.state.request_id
     response.headers['Content-Security-Policy']=(
@@ -157,12 +144,78 @@ async def security_and_session(request:Request,call_next):
           "https://fastapi.tiangolo.com data:; connect-src 'self'; object-src 'none'; "
           "frame-ancestors 'none'; base-uri 'self'")
     response.headers['Referrer-Policy']='same-origin'
-    response.headers['Cache-Control']='no-store' if request.url.path.startswith('/api/') else 'private, max-age=0'
+    response.headers['Cache-Control']='private, max-age=0' if path.startswith('/assets/') else 'no-store'
+    response.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=()'
+    if os.getenv('STUDYFORGE_HTTPS','0')=='1':
+        response.headers['Strict-Transport-Security']='max-age=31536000'
     return response
 
 
 @app.get('/',include_in_schema=False)
-def index():return HTMLResponse(HTML.read_text(encoding='utf-8'))
+def index(request:Request):
+    if not request.state.uid:return RedirectResponse('/login',status_code=303)
+    return HTMLResponse(HTML.read_text(encoding='utf-8'))
+
+
+@app.get('/login',include_in_schema=False)
+@app.get('/register',include_in_schema=False)
+def auth_page(request:Request):
+    if request.state.uid:return RedirectResponse('/',status_code=303)
+    return HTMLResponse((HTML.parent/'auth.html').read_text(encoding='utf-8'))
+
+
+def set_session_cookie(response,token,request):
+    response.set_cookie(auth.COOKIE,token,max_age=auth.SESSION_SECONDS,
+                        httponly=True,samesite='strict',path='/',
+                        secure=request.url.scheme=='https' or os.getenv('STUDYFORGE_HTTPS','0')=='1')
+    if 'sf_guest' in request.cookies:response.delete_cookie('sf_guest',path='/')
+
+
+@app.get('/api/auth/session')
+def auth_session(request:Request):
+    token=request.state.session_token
+    if not token:
+        auth.consume_rate(client_ip(request),'session-ip',60)
+        token=auth.new_session()
+    session=request.state.session
+    response=JSONResponse({'authenticated':bool(request.state.uid),
+                           'user':{'id':session['user_id'],'email':session['email']} if request.state.uid else None,
+                           'csrf_token':auth.csrf_token(token)})
+    if not request.state.session_token:set_session_cookie(response,token,request)
+    return response
+
+
+class Credentials(BaseModel):
+    email:str=Field(min_length=3,max_length=254)
+    password:str=Field(min_length=1,max_length=128)
+
+
+def authenticate(request,payload,registration=False):
+    ip=client_ip(request)
+    auth.consume_rate(ip,'register-ip' if registration else 'login-ip',10 if registration else 30,3600 if registration else 900)
+    email=auth.email_address(payload.email)
+    auth.consume_rate(email,'register-email' if registration else 'login-email',5 if registration else 10,900)
+    user=auth.register(email,payload.password) if registration else auth.login(email,payload.password)
+    token=auth.new_session(user['id'],request.state.session_token)
+    response=JSONResponse({'user':user,'csrf_token':auth.csrf_token(token)},status_code=201 if registration else 200)
+    set_session_cookie(response,token,request)
+    return response
+
+
+@app.post('/api/auth/register',status_code=201)
+def register_account(payload:Credentials,request:Request):return authenticate(request,payload,True)
+
+
+@app.post('/api/auth/login')
+def login_account(payload:Credentials,request:Request):return authenticate(request,payload)
+
+
+@app.post('/api/auth/logout')
+def logout_account(request:Request,user:str=Depends(uid)):
+    auth.revoke(request.state.session_token)
+    response=JSONResponse({'status':'signed_out'})
+    response.delete_cookie(auth.COOKIE,path='/')
+    return response
 
 
 @app.get('/health')
@@ -170,11 +223,13 @@ def health():return {'status':'ok','service':'studyforge','version':'4.0','mode'
 
 
 @app.get('/api/bootstrap')
-def bootstrap(user:str=Depends(uid)):
+def bootstrap(request:Request,user:str=Depends(uid)):
     return {'conversations':chat.sessions(user),'documents':core.all_docs(user),
             'ai_available':providers.configured(),'ai':providers.status(),
             'web_search':websearch.status(),
             'jobs':jobs.provider_status(),'limits':{'upload_mb':5,'documents':30},
+            'user':{'email':request.state.session['email']},
+            'csrf_token':auth.csrf_token(request.state.session_token),
             'privacy':'Messages and selected document excerpts reach NVIDIA only after explicit consent.'}
 
 
@@ -265,12 +320,13 @@ def document_file(did:int,user:str=Depends(uid)):
     path,filename,filetype=core.document_file(user,did)
     media={'.pdf':'application/pdf','.txt':'text/plain','.md':'text/markdown','.csv':'text/csv',
            '.docx':'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}.get(filetype,'application/octet-stream')
-    safe=filename.replace('"','').replace('\r','').replace('\n','')
-    return FileResponse(path,media_type=media,headers={'Content-Disposition':f'inline; filename="{safe}"'})
+    return FileResponse(path,media_type=media,filename=filename,
+                        content_disposition_type='inline' if filetype=='.pdf' else 'attachment')
 
 
 @app.post('/api/v2/documents',status_code=201)
 async def upload_document(file:UploadFile=File(...),course_id:int|None=Form(None),user:str=Depends(uid)):
+    rate_limit(user,'upload',10)
     raw=await file.read(core.MAX_BYTES+1)
     try:return await run_in_threadpool(core.add_document,user,course_id or core.chat_course(user),file.filename or '',raw)
     finally:await file.close()
@@ -284,7 +340,8 @@ def document_status(did:int,user:str=Depends(uid)):
 
 
 @app.post('/api/v2/documents/{did}/reindex')
-def reindex_document(did:int,user:str=Depends(uid)):return core.reindex_document(user,did)
+def reindex_document(did:int,user:str=Depends(uid)):
+    rate_limit(user,'reindex',5);return core.reindex_document(user,did)
 
 
 @app.delete('/api/v2/documents/{did}')

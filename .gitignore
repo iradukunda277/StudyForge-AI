@@ -16,10 +16,17 @@ __pycache__/
 
 # Env and secrets
 .env
+.env*
 .env.*
 *.env
 *.env.*
-!.env.example
+!/.env.example
+.netrc
+credentials*.json
+service-account*.json
+secrets.*
+id_rsa
+id_ed25519
 .studyforge_secret*
 *.pem
 *.key

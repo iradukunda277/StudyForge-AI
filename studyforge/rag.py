@@ -243,7 +243,8 @@ def retrieve(uid, cid, query, document_ids=None, consent=False, overview=False, 
                     scope(db, uid, cid, document_ids)
                     for row, vector in zip(batch, vectors):
                         # A concurrently deleted source must never be resurrected.
-                        if not db.execute('SELECT 1 FROM chunks WHERE id=?', (row['id'],)).fetchone():
+                        if not db.execute('''SELECT 1 FROM chunks ch JOIN documents d ON d.id=ch.document_id
+                            WHERE ch.id=? AND d.user_id=?''',(row['id'],uid)).fetchone():
                             raise ValueError('A selected document was deleted; start a new conversation')
                         db.execute('INSERT OR REPLACE INTO embeddings VALUES(?,?,?,?)', (row['id'], model, len(vector), json.dumps(vector)))
                         stored[row['id']] = vector
