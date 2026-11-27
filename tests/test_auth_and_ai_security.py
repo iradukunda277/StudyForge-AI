@@ -6,15 +6,17 @@ import socket
 import time
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DictionaryObject, NameObject, TextStringObject
+from starlette.requests import Request
 
 from studyforge import auth, chat, core, parser_process, providers, rag
 from studyforge.document_processing import DocumentProcessingError
-from studyforge.server import app
+from studyforge.server import app, client_ip
 from tests.helpers import register_browser, text_pdf
 
 
@@ -23,6 +25,15 @@ PASSWORD='A private study passphrase 42'
 
 def csrf(browser):
     return {'X-StudyForge-Request':'1','X-CSRF-Token':browser.get('/api/auth/session').json()['csrf_token']}
+
+
+@pytest.fixture
+def rate_clock(client,monkeypatch):
+    # Freeze only the authentication module's clock, after the isolated account
+    # exists. Never patch the shared time module or its monotonic process timers.
+    clock=SimpleNamespace(now=time.time())
+    monkeypatch.setattr(auth,'time',SimpleNamespace(time=lambda:clock.now))
+    return clock
 
 
 def test_registration_uses_argon2id_and_rotates_anonymous_session(client):
@@ -228,6 +239,25 @@ def test_literal_control_characters_in_filename_are_rejected(client):
         core.add_document(owner,core.chat_course(owner),'control\x01.pdf',text_pdf(['Readable ordinary document.']))
 
 
+def test_raw_multipart_control_filename_is_rejected_before_storage(client,same_origin_headers):
+    # Bypass HTTPX's filename quoting so the server receives a literal SOH byte,
+    # not the safe, distinct filename "control%01.pdf" produced by files=.
+    boundary='studyforge-control-filename-regression'
+    body=(f'--{boundary}\r\n'.encode()
+        +b'Content-Disposition: form-data; name="file"; filename="control\x01.pdf"\r\n'
+        +b'Content-Type: application/pdf\r\n\r\n'
+        +text_pdf(['Synthetic content that must never be stored.'])
+        +f'\r\n--{boundary}--\r\n'.encode())
+    assert b'filename="control\x01.pdf"' in body
+    response=client.post('/api/v2/documents',content=body,
+        headers={**same_origin_headers,'Content-Type':f'multipart/form-data; boundary={boundary}'})
+    assert response.status_code==400,response.text
+    assert response.json()['error']['code']=='invalid_request'
+    assert 'without control characters' in response.json()['error']['message']
+    assert client.get('/api/v2/documents').json()==[]
+    assert not list(core.UPLOADS.iterdir())
+
+
 @pytest.mark.parametrize('attack',['javascript','attachment','encrypted','unsafe_uri','pages'])
 def test_active_and_excessive_pdf_content_is_rejected(client,same_origin_headers,attack):
     writer=PdfWriter()
@@ -340,7 +370,9 @@ def test_model_tool_calls_are_rejected_without_dispatch(monkeypatch):
     with pytest.raises(providers.ServiceError,match='incomplete'):providers.chat_text('system',[{'role':'user','content':'hello'}])
 
 
-def test_ai_rate_limit_and_account_swaps_do_not_reset_ip_limit(client,same_origin_headers,monkeypatch):
+def test_ai_rate_limit_and_account_swaps_do_not_reset_ip_limit(client,same_origin_headers,monkeypatch,rate_clock):
+    # Account creation can cross a minute boundary on a loaded machine. Keep
+    # this assertion in one fixed window; test legitimate expiry separately below.
     monkeypatch.setattr(providers,'check_connection',lambda:{'checked':True})
     for _ in range(5):assert client.post('/api/v2/ai/check',headers=same_origin_headers).status_code==200
     response=client.post('/api/v2/ai/check',headers=same_origin_headers)
@@ -348,8 +380,34 @@ def test_ai_rate_limit_and_account_swaps_do_not_reset_ip_limit(client,same_origi
     for _ in range(54):auth.consume_rate('testclient','ai-ip',60)
     with TestClient(app) as other:
         headers=register_browser(other,'other@example.com')
-        response=other.post('/api/v2/ai/check',headers={**headers,'X-Forwarded-For':'198.51.100.99'})
-        assert response.status_code==429
+        assert auth.load_session(other.cookies.get(auth.COOKIE))['user_id']!=auth.load_session(client.cookies.get(auth.COOKIE))['user_id']
+        for forged in ({'X-Forwarded-For':'198.51.100.99'},
+                       {'X-Forwarded-For':'203.0.113.8, 127.0.0.1','Forwarded':'for=203.0.113.8','X-Real-IP':'203.0.113.8'}):
+            response=other.post('/api/v2/ai/check',headers={**headers,**forged})
+            assert response.status_code==429,response.text
+            assert response.json()['error']['code']=='rate_limit' and response.headers['retry-after']
+        # A fresh period legitimately permits the request; it is time passing,
+        # not account switching or forged forwarding headers, that resets quota.
+        rate_clock.now=(int(rate_clock.now//60)+1)*60
+        assert other.post('/api/v2/ai/check',headers=headers).status_code==200
+
+
+@pytest.mark.parametrize('peer',['198.51.100.10','127.0.0.1','::1'])
+def test_forwarded_headers_cannot_replace_socket_peer(peer):
+    headers=[(b'x-forwarded-for',b'203.0.113.9, 127.0.0.1'),
+             (b'forwarded',b'for=203.0.113.9'),(b'x-real-ip',b'203.0.113.9')]
+    for port in (40000,40001):
+        request=Request({'type':'http','client':(peer,port),'headers':headers})
+        assert client_ip(request)==peer
+
+
+def test_rate_limit_scopes_and_client_subjects_are_independent(rate_clock):
+    for scope in ('ai-ip','api-ip','ai-check','ai'):
+        auth.consume_rate('synthetic-shared-client',scope,maximum=1)
+        with pytest.raises(providers.ServiceError) as blocked:
+            auth.consume_rate('synthetic-shared-client',scope,maximum=1)
+        assert blocked.value.code=='rate_limit' and blocked.value.status==429
+    auth.consume_rate('synthetic-other-client','ai-ip',maximum=1)
 
 
 def test_login_attempt_throttle_persists_after_cookie_reset(client):

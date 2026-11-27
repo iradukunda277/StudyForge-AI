@@ -193,7 +193,8 @@ def _chat_references(db, row):
     return refs,errors
 
 
-def _build_plan(db,database,uploads,source_owner_ids,target_account_id,document_ids,extra_chat_ids):
+def _build_plan(db,database,uploads,source_owner_ids,target_account_id,document_ids,extra_chat_ids,course_mode='rehome'):
+    if course_mode not in ('rehome','preserve'):raise RecoveryError('Unsupported course preservation mode.')
     sources=sorted(set(source_owner_ids));ids=_ids(document_ids);extra=sorted(set(extra_chat_ids))
     if not sources or not ids or any(not isinstance(s,str) or not s or len(s)>128 for s in sources):
         raise RecoveryError('Explicit legacy owner IDs and document IDs are required.')
@@ -255,16 +256,33 @@ def _build_plan(db,database,uploads,source_owner_ids,target_account_id,document_
         'chunks':_row_manifest(db.execute(f'SELECT * FROM chunks WHERE document_id IN ({marks}) ORDER BY id',ids)),
         'embeddings':_row_manifest(db.execute(f'''SELECT e.* FROM embeddings e JOIN chunks c ON c.id=e.chunk_id
             WHERE c.document_id IN ({marks}) ORDER BY e.chunk_id,e.model''',ids))}
+    source_course_ids=sorted({item['workspace_id'] for item in safe_docs+chats})
+    next_course_id=max(courses,default=0)+1
+    course_changes=[]
+    course_map={identifier:destination['id'] for identifier in source_course_ids}
+    if course_mode=='preserve':
+        for offset,identifier in enumerate(source_course_ids):
+            if identifier not in courses:continue
+            original=courses[identifier];new_id=next_course_id+offset
+            course_map[identifier]=new_id
+            course_changes.append({'source_course_id':identifier,'target_course_id':new_id,
+                'source_owner_id':original['user_id'],'target_owner_id':target_account_id,
+                'name':original['name'],'tag':original['tag'],'icon':original['icon'],
+                'original_created_at':original['created_at'],'source_fingerprint':digest(original),
+                'action':'create_target_owned_course_metadata'})
+    for item in safe_docs+chats:
+        item['proposed_owner_id']=target_account_id
+        item['proposed_workspace_id']=course_map.get(item['workspace_id'])
     db_path=Path(database).resolve();stat=db_path.stat()
     body={'format_version':1,'operation':'offline_legacy_library_recovery',
           'database':str(db_path),'database_identity':[stat.st_dev,stat.st_ino],
           'schema_version':db.execute('PRAGMA user_version').fetchone()[0],
           'uploads':str(Path(uploads).resolve()),
-          'spec':{'source_owner_ids':sources,'target_account_id':target_account_id,'document_ids':ids,'extra_chat_ids':extra},
+          'spec':{'source_owner_ids':sources,'target_account_id':target_account_id,'document_ids':ids,'extra_chat_ids':extra,'course_mode':course_mode},
           'destination':{'account_id':target_account_id,'email_masked':_mask_email(target['email']),
                          'account_fingerprint':digest(target),'workspace_id':destination['id'],
                          'workspace_fingerprint':digest(destination)},
-          'documents':safe_docs,'chats':chats,'content_manifest':content,
+          'documents':safe_docs,'chats':chats,'content_manifest':content,'course_changes':course_changes,
           'source_workspaces':[{'id':identifier,'owner_id':courses[identifier]['user_id'],
               'fingerprint':digest(courses[identifier])} for identifier in sorted(
                   {item['workspace_id'] for item in safe_docs+chats}) if identifier in courses],
@@ -274,13 +292,14 @@ def _build_plan(db,database,uploads,source_owner_ids,target_account_id,document_
     return {**body,'plan_digest':digest(body)}
 
 
-def build_plan(database,uploads,*,source_owner_ids,target_account_id,document_ids,extra_chat_ids=()):
+def build_plan(database,uploads,*,source_owner_ids,target_account_id,document_ids,extra_chat_ids=(),course_mode='rehome'):
     with existing_database(database) as db:
         db.execute('BEGIN')
-        return _build_plan(db,database,uploads,source_owner_ids,target_account_id,document_ids,extra_chat_ids)
+        return _build_plan(db,database,uploads,source_owner_ids,target_account_id,document_ids,extra_chat_ids,course_mode)
 
 
-def apply_plan(database,uploads,plan,*,approved_digest,confirmed_source_owners,confirmed_target_account,owner_attestation):
+def apply_plan(database,uploads,plan,*,approved_digest,confirmed_source_owners,confirmed_target_account,owner_attestation,
+               expected_database_sha256=None):
     """Operator-only write boundary. Never invoke against real data without approval."""
     if not isinstance(plan,dict) or plan.get('format_version')!=1:raise RecoveryError('Unsupported recovery plan.')
     body={key:value for key,value in plan.items() if key!='plan_digest'}
@@ -296,19 +315,36 @@ def apply_plan(database,uploads,plan,*,approved_digest,confirmed_source_owners,c
     with existing_database(database,writable=True) as db:
         db.execute('BEGIN IMMEDIATE')
         try:
+            if expected_database_sha256 is not None:
+                if (not isinstance(expected_database_sha256,str) or len(expected_database_sha256)!=64
+                        or any(c not in '0123456789abcdef' for c in expected_database_sha256)):
+                    raise RecoveryError('A valid reviewed whole-database SHA-256 is required.')
+                # The reserved write lock prevents another SQLite writer changing
+                # even unrelated records between this byte check and our updates.
+                # Main-file hashes alone cannot establish the state of a WAL database.
+                if db.execute('PRAGMA journal_mode').fetchone()[0]=='wal':
+                    raise RecoveryError('Whole-database byte verification cannot use WAL mode.')
+                database_hash=hashlib.sha256()
+                with Path(database).open('rb') as stream:
+                    for block in iter(lambda:stream.read(1024*1024),b''):database_hash.update(block)
+                if database_hash.hexdigest()!=expected_database_sha256:
+                    raise RecoveryError('The live database differs from the reviewed whole-database fingerprint; recovery was aborted.')
             current=_build_plan(db,database,uploads,**spec)
             if current['plan_digest']!=plan['plan_digest']:
                 raise RecoveryError('The recovery plan is stale. Produce and approve a new dry run.')
-            destination=plan['destination']['workspace_id'];target=spec['target_account_id']
+            target=spec['target_account_id']
+            for course in plan['course_changes']:
+                db.execute('INSERT INTO courses(id,user_id,name,tag,icon,created_at) VALUES(?,?,?,?,?,?)',
+                    (course['target_course_id'],target,course['name'],course['tag'],course['icon'],course['original_created_at']))
             for item in plan['documents']:
                 changed=db.execute('''UPDATE documents SET user_id=?,course_id=?
                     WHERE id=? AND user_id=? AND course_id=?''',
-                    (target,destination,item['id'],item['owner_id'],item['workspace_id'])).rowcount
+                    (target,item['proposed_workspace_id'],item['id'],item['owner_id'],item['workspace_id'])).rowcount
                 if changed!=1:raise RecoveryError('Document ownership changed; recovery was rolled back.')
             for item in plan['chats']:
                 changed=db.execute('''UPDATE chat_sessions SET user_id=?,course_id=?,version=version+1,
                     lease=NULL,lease_until=0 WHERE id=? AND user_id=? AND course_id=? AND version=?''',
-                    (target,destination,item['id'],item['owner_id'],item['workspace_id'],item['version'])).rowcount
+                    (target,item['proposed_workspace_id'],item['id'],item['owner_id'],item['workspace_id'],item['version'])).rowcount
                 if changed!=1:raise RecoveryError('Conversation ownership changed; recovery was rolled back.')
             db.execute('''CREATE TABLE IF NOT EXISTS library_recovery_events(
                 id TEXT PRIMARY KEY, plan_digest TEXT NOT NULL UNIQUE, source_owners TEXT NOT NULL,
@@ -317,6 +353,13 @@ def apply_plan(database,uploads,plan,*,approved_digest,confirmed_source_owners,c
             event_id=uuid.uuid4().hex
             original_mapping={kind:[{'id':item['id'],'owner_id':item['owner_id'],'workspace_id':item['workspace_id']}
                 for item in plan[kind]] for kind in ('documents','chats')}
+            original_mapping['created_courses']=[{'id':course['target_course_id'],
+                'row_fingerprint':digest(dict(db.execute('SELECT * FROM courses WHERE id=?',(course['target_course_id'],)).fetchone()))}
+                for course in plan['course_changes']]
+            original_mapping['post_documents']=[{'id':item['id'],'owner_id':target,'workspace_id':item['proposed_workspace_id']}
+                for item in plan['documents']]
+            original_mapping['post_chats']=[{'id':item['id'],'owner_id':target,
+                'workspace_id':item['proposed_workspace_id'],'version':item['version']+1} for item in plan['chats']]
             db.execute('INSERT INTO library_recovery_events VALUES(?,?,?,?,?,?,?,?,?)',
                        (event_id,approved_digest,canonical(spec['source_owner_ids']),target,
                         canonical(spec['document_ids']),canonical([row['id'] for row in plan['chats']]),
@@ -324,9 +367,10 @@ def apply_plan(database,uploads,plan,*,approved_digest,confirmed_source_owners,c
             # Postconditions checked before commit: every transferred row has the
             # chosen owner/workspace, and all content/vector/message rows are intact.
             marks=','.join('?' for _ in spec['document_ids'])
-            if db.execute(f'''SELECT COUNT(*) FROM documents WHERE id IN ({marks})
-                AND user_id=? AND course_id=?''',(*spec['document_ids'],target,destination)).fetchone()[0]!=len(plan['documents']):
-                raise RecoveryError('Post-recovery document verification failed.')
+            for item in plan['documents']:
+                row=db.execute('SELECT user_id,course_id FROM documents WHERE id=?',(item['id'],)).fetchone()
+                if not row or row['user_id']!=target or row['course_id']!=item['proposed_workspace_id']:
+                    raise RecoveryError('Post-recovery document verification failed.')
             manifests={
                 'pages':_row_manifest(db.execute(f'SELECT * FROM doc_pages WHERE document_id IN ({marks}) ORDER BY id',spec['document_ids'])),
                 'chunks':_row_manifest(db.execute(f'SELECT * FROM chunks WHERE document_id IN ({marks}) ORDER BY id',spec['document_ids'])),
@@ -335,7 +379,7 @@ def apply_plan(database,uploads,plan,*,approved_digest,confirmed_source_owners,c
             if manifests!=plan['content_manifest']:raise RecoveryError('Document content or embeddings changed; recovery was rolled back.')
             for item in plan['chats']:
                 row=db.execute('SELECT user_id,course_id FROM chat_sessions WHERE id=?',(item['id'],)).fetchone()
-                if not row or row['user_id']!=target or row['course_id']!=destination:
+                if not row or row['user_id']!=target or row['course_id']!=item['proposed_workspace_id']:
                     raise RecoveryError('Post-recovery conversation verification failed.')
                 if _row_manifest(db.execute('SELECT * FROM chat_messages WHERE session_id=? ORDER BY id',(item['id'],)))!=item['messages']:
                     raise RecoveryError('Conversation history changed; recovery was rolled back.')
@@ -344,9 +388,14 @@ def apply_plan(database,uploads,plan,*,approved_digest,confirmed_source_owners,c
             for item in plan['documents']:
                 row=db.execute('SELECT * FROM documents WHERE id=?',(item['id'],)).fetchone()
                 if _file_state(row,uploads)!=item['file']:raise RecoveryError('Stored file changed; recovery was rolled back.')
+            for course in plan['source_workspaces']:
+                row=db.execute('SELECT * FROM courses WHERE id=?',(course['id'],)).fetchone()
+                if not row or digest(dict(row))!=course['fingerprint']:
+                    raise RecoveryError('An original course changed; recovery was rolled back.')
             db.commit()
             return {'status':'applied','event_id':event_id,'documents':len(plan['documents']),
                     'conversations':len(plan['chats']),'files_copied':0,'embeddings_copied':0,
+                    'course_metadata_created':len(plan['course_changes']),
                     'plan_digest':approved_digest,'target_account_id':target,
                     'owner_verification':'operator_attestation','authenticated_library_verified':False}
         except RecoveryError:
