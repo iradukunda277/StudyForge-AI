@@ -33,7 +33,7 @@ def main():
     args=parser.parse_args()
     host=os.getenv('STUDYFORGE_HOST','127.0.0.1')
     if host not in ('127.0.0.1','localhost','::1'):
-        raise SystemExit('Keep STUDYFORGE_HOST local until production authentication is implemented.')
+        raise SystemExit('Keep STUDYFORGE_HOST local; public deployment has not been approved or hardened.')
     if not 1024<=args.port<=65535:parser.error('Port must be between 1024 and 65535')
     if is_studyforge(args.port):
         url=f'http://127.0.0.1:{args.port}'
@@ -46,7 +46,7 @@ def main():
     url=f'http://127.0.0.1:{port}'
     print(f'StudyForge AI\nOpen {url}\nPress Ctrl+C to stop.',flush=True)
     if not args.no_browser:threading.Timer(1.2,lambda:webbrowser.open_new_tab(url)).start()
-    uvicorn.run('studyforge.server:app',host=host,port=port,reload=False)
+    uvicorn.run('studyforge.server:app',host=host,port=port,reload=False,proxy_headers=False)
 
 
 if __name__=='__main__':main()

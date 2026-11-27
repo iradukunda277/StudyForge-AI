@@ -1,0 +1,2 @@
+# Optional developer audit tooling; not required by the application.
+pip-audit>=2.10,<3

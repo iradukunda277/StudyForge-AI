@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101827">
+  <title>Sign in · StudyForge AI</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <script src="/assets/theme-init.js"></script>
+  <link rel="stylesheet" href="/assets/workspace.css">
+  <link rel="stylesheet" href="/assets/auth.css">
+  <script src="/assets/auth.js" defer></script>
+</head>
+<body class="auth-page">
+  <main class="auth-layout">
+    <section class="auth-intro" aria-label="StudyForge AI">
+      <a class="auth-brand" href="/login"><img src="/assets/favicon.svg" alt=""><strong>StudyForge AI</strong></a>
+      <div class="auth-welcome">
+        <h1>Your study space.</h1>
+        <p>Ask a question. Work through your notes. Pick up where you left off.</p>
+        <div class="auth-library-note"><span aria-hidden="true">▤</span><p>Your conversations and Library belong to your account.</p></div>
+      </div>
+      <p class="auth-consent">You choose when to share messages and document excerpts with NVIDIA.</p>
+    </section>
+    <section class="auth-panel" aria-labelledby="authHeading">
+      <h2 id="authHeading">Welcome back</h2>
+      <p class="auth-description" id="authDescription">Sign in to your StudyForge workspace.</p>
+      <form id="authForm" aria-describedby="authError">
+        <label for="email">Email address</label>
+        <input id="email" name="email" type="email" autocomplete="username" inputmode="email" required maxlength="254" autocapitalize="none" spellcheck="false">
+        <label for="password">Password</label>
+        <div class="password-field">
+          <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="128" aria-describedby="passwordHelp">
+          <button type="button" id="showPassword" aria-label="Show password" aria-pressed="false">Show</button>
+        </div>
+        <p id="passwordHelp" class="field-help" hidden>Use 12–128 characters. A longer passphrase works well.</p>
+        <div id="confirmField" hidden>
+          <label for="confirmPassword">Confirm password</label>
+          <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" maxlength="128">
+        </div>
+        <p class="auth-error" id="authError" role="alert" tabindex="-1"></p>
+        <button class="button auth-submit" id="authSubmit" type="submit" disabled>Sign in</button>
+        <p class="field-help" id="authStatus" role="status">Connecting to your workspace…</p>
+      </form>
+      <p class="auth-switch"><span id="switchPrompt">New to StudyForge?</span> <a id="switchLink" href="/register">Create an account</a></p>
+    </section>
+  </main>
+</body>
+</html>

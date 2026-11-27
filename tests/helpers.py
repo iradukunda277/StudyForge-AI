@@ -4,6 +4,14 @@ from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 
+def register_browser(browser,email='owner@example.com',password='A private study passphrase 42'):
+    csrf=browser.get('/api/auth/session').json()['csrf_token']
+    response=browser.post('/api/auth/register',headers={'X-StudyForge-Request':'1','X-CSRF-Token':csrf},
+                          json={'email':email,'password':password})
+    assert response.status_code==201,response.text
+    return {'X-StudyForge-Request':'1','X-CSRF-Token':response.json()['csrf_token']}
+
+
 def text_pdf(pages):
     """Create a small text-layer PDF without external fixtures."""
     writer = PdfWriter()

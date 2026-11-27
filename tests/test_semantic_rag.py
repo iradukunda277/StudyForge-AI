@@ -87,9 +87,10 @@ def test_documents_and_vectors_are_owner_scoped(client, same_origin_headers):
         files={'file': ('private.txt', b'Private document content that belongs only to the first browser user.')},
     ).json()
     with TestClient(app) as other:
-        other.get('/api/bootstrap')
+        from tests.helpers import register_browser
+        other_headers=register_browser(other,'other@example.com')
         response = other.post(
-            '/api/v2/chat/sessions', headers=same_origin_headers,
+            '/api/v2/chat/sessions', headers=other_headers,
             json={'document_ids': [document['id']], 'consent': False, 'title': 'New conversation'},
         )
         assert response.status_code == 400

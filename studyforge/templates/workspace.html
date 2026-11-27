@@ -39,13 +39,15 @@
         <button class="nav-button" data-view="jobs"><i class="bi bi-briefcase"></i><span>Student Jobs</span></button>
         <button class="nav-button" data-view="settings"><i class="bi bi-sliders"></i><span>Settings</span></button>
         <button class="nav-button" id="themeToggle" type="button"><i class="bi bi-moon-stars"></i><span>Dark theme</span></button>
+        <span class="account-email" id="accountEmail"></span>
+        <button class="nav-button" id="logout" type="button"><i class="bi bi-box-arrow-right"></i><span>Sign out</span></button>
       </nav>
     </aside>
 
     <main class="content-shell">
+      <button class="icon-button mobile-menu" id="mobileMenu" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false"><i class="bi bi-list"></i></button>
       <section class="view active chat-view" id="chatView" aria-label="Conversation">
         <header class="chat-header">
-          <button class="icon-button mobile-menu" id="mobileMenu" aria-label="Open navigation"><i class="bi bi-list"></i></button>
           <button class="conversation-title" id="conversationTitle" type="button" title="Rename conversation">New conversation</button>
           <div class="mode-switch" id="modeSwitch" aria-label="Conversation behavior">
             <button type="button" data-behavior="chat" class="active">Chat</button>

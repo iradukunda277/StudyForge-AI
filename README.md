@@ -30,8 +30,23 @@ and configuration graph.
 - An optional same-origin PDF preview panel opened from an attachment or citation.
 - Markdown, sanitized HTML, highlighted code, and KaTeX mathematics using local assets.
 - Live, attributed Himalayas job listings and original source/application links.
-- Signed guest-browser isolation, per-chat AI consent, replay-safe messages, bounded
-  uploads/responses, same-origin mutation checks, and private workspace export.
+- Account/session isolation, per-chat AI consent, replay-safe messages, bounded
+  uploads/responses, CSRF-protected mutations, and private workspace export.
+
+### Security branch update — November 27, 2026
+
+The security feature branch replaces browser guests with email/password accounts,
+Argon2id hashing, expiring server-managed sessions, logout invalidation, and per-session
+CSRF protection. Sign in or create an account, then use the same chat-first workspace.
+Existing guest chats, documents and vectors remain preserved under their old owners;
+new accounts do not inherit them. There is no password recovery or email verification.
+
+PDF and other document extraction now runs in a credential-free, resource-limited
+process with a killable timeout. This is **not a filesystem/network sandbox**; the
+same OS user's authority remains. Keep this application on loopback. See
+[`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md) for implementation, verification,
+limits, dependency updates, and merge guidance. Historical verification below describes
+the November 20 baseline; the security report records the new results.
 
 ## Start locally
 
@@ -148,12 +163,13 @@ verification; the retained screenshots and full results are listed in `TEST_RESU
 
 ## Privacy and limitations
 
-This is a local demo, not production multi-user SaaS. A signed browser guest cookie scopes
-data, but there is no account login/recovery. Production authentication, authorization,
-encryption-at-rest, malware scanning/parser isolation, monitoring, retention operations,
-load/cost testing, accessibility audit, OCR for image-only PDFs, and a public privacy
+This remains a local demo. Account sessions and server-side ownership checks now protect
+the workspace; account recovery, email verification, MFA, encryption at rest, a dedicated
+filesystem/network parser sandbox, malware scanning, production monitoring, retention
+operations, load/cost testing, formal accessibility audit, OCR, and a public privacy
 policy remain unfinished. DOCX/text citations refer to extracted sections rather than
-guaranteed rendered pages.
+guaranteed rendered pages. The launcher deliberately ignores forwarded IP headers and
+continues to bind only to loopback.
 
 The screenshot reference was visible in the conversation but unavailable as a local
 image file, so independent responsive visual review passed while formal pixel-level

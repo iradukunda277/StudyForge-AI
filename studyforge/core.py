@@ -4,15 +4,14 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import sqlite3
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from pypdf import PdfReader
-
-from .document_processing import DocumentProcessingError, allowed_file, extract_text
+from .document_processing import DocumentProcessingError, allowed_file
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -37,8 +36,13 @@ def stamp():
 
 
 def connect():
-    DATA.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(DATA / 'studyforge.db', timeout=20, factory=ClosingConnection)
+    DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
+    db_path=DATA/'studyforge.db'
+    try:
+        descriptor=os.open(db_path,os.O_RDWR|os.O_CREAT|os.O_EXCL,0o600)
+        os.close(descriptor)
+    except FileExistsError:pass
+    connection = sqlite3.connect(db_path, timeout=20, factory=ClosingConnection)
     connection.row_factory = sqlite3.Row
     connection.execute('PRAGMA foreign_keys=ON')
     return connection
@@ -46,7 +50,7 @@ def connect():
 
 def init():
     """Initialize and migrate only the active chatbot, Library, RAG, and jobs data."""
-    UPLOADS.mkdir(parents=True, exist_ok=True)
+    UPLOADS.mkdir(mode=0o700, parents=True, exist_ok=True)
     with connect() as db:
         db.executescript('''
           CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, created_at TEXT NOT NULL);
@@ -77,11 +81,12 @@ def init():
             WHERE unreadable_pages=0 AND pages>readable_pages''')
         db.execute("UPDATE documents SET indexed_at=created_at WHERE indexed_at='' ")
         db.execute('CREATE INDEX IF NOT EXISTS document_hash_owner_idx ON documents(user_id,file_hash)')
-        from . import chat, jobs, rag
+        from . import auth, chat, jobs, rag
         rag.init(db)
         chat.init(db)
         jobs.init(db)
-        db.execute('PRAGMA user_version=4')
+        auth.init(db)
+        db.execute('PRAGMA user_version=5')
 
 
 def get_user(uid):
@@ -135,31 +140,24 @@ def all_docs(uid, cid=None):
 
 
 def pdf_pages(path):
-    reader = PdfReader(str(path), strict=False)
-    if reader.is_encrypted:
-        raise DocumentProcessingError('Encrypted PDFs are not supported; upload an unlocked copy')
-    if len(reader.pages) > 100:
-        raise ValueError('PDF exceeds 100 pages')
-    pages = []
-    total = 0
-    for number, page in enumerate(reader.pages, 1):
-        text = (page.extract_text() or '').replace('\x00', ' ')
-        total += len(text)
-        if total > 500000:
-            raise ValueError('Document too large after extraction (500,000 characters)')
-        pages.append((number, text))
-    return pages
+    from .parser_process import extract_pages
+    with open(path, 'rb') as stream: raw=stream.read(MAX_BYTES+1)
+    return extract_pages(raw,'.pdf',DATA)
 
 
 def add_document(uid, cid, filename, raw):
     name = Path(filename.replace('\\', '/')).name.strip()
+    if len(name)>180 or any(ord(c)<32 or ord(c)==127 for c in name):
+        raise ValueError('Use a filename up to 180 characters without control characters.')
     if not name or not allowed_file(name):
         raise ValueError('Unsupported file type. Choose PDF, TXT, MD, DOCX, CSV, or another supported text format.')
     if not raw or len(raw) > MAX_BYTES:
         raise ValueError('File must be nonempty and no larger than 5 MB')
     extension = Path(name).suffix.lower()
-    if extension == '.pdf' and not raw[:1024].lstrip().startswith(b'%PDF-'):
-        raise ValueError('Invalid PDF file signature')
+    if extension == '.pdf' and (not re.match(rb'%PDF-[12]\.\d[\r\n]',raw) or not raw.rstrip().endswith(b'%%EOF')):
+        raise ValueError('Invalid PDF header or end-of-file signature')
+    if extension != '.pdf' and raw.startswith(b'%PDF-'):
+        raise ValueError('PDF content requires a .pdf filename.')
     if extension == '.docx' and not raw.startswith(b'PK'):
         raise ValueError('Invalid DOCX file signature')
     if extension == '.docx':
@@ -193,19 +191,12 @@ def add_document(uid, cid, filename, raw):
             raise ValueError('Limit reached: 30 documents per workspace')
         stored = secrets.token_hex(20) + extension
         path = UPLOADS / stored
-        path.write_bytes(raw)
+        descriptor=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(descriptor,'wb') as stream:stream.write(raw)
         try:
-            if extension == '.pdf':
-                try:
-                    parts = pdf_pages(path)
-                except (ValueError, DocumentProcessingError):
-                    raise
-                except Exception:
-                    raise DocumentProcessingError('Cannot parse this PDF; it may be damaged or require OCR') from None
-                text = '\n'.join(value for _, value in parts)
-            else:
-                text = extract_text(str(path))
-                parts = [(1, text)]
+            from .parser_process import extract_pages
+            parts = extract_pages(raw,extension,DATA)
+            text = '\n'.join(value for _,value in parts)
             readable_pages=sum(1 for _,value in parts if len(value.strip())>=20)
             unreadable_pages=len(parts)-readable_pages
             if not parts or readable_pages == 0 or len(text.strip()) < 20:
@@ -213,6 +204,12 @@ def add_document(uid, cid, filename, raw):
             if sum(len(value) for _, value in parts) > 500000:
                 raise ValueError('Document too large after text extraction (limit 500,000 characters)')
             now=stamp()
+            # Parsing runs without a database write lock. Recheck quota/owner
+            # under the shared write lock before persisting its result.
+            db.execute('BEGIN IMMEDIATE')
+            owned_course(db,uid,cid)
+            if db.execute('SELECT COUNT(*) FROM documents WHERE user_id=?',(uid,)).fetchone()[0]>=MAX_DOCUMENTS:
+                raise ValueError('Limit reached: 30 documents per workspace')
             warning=(f'{unreadable_pages} page(s) had no usable text layer; OCR may be required.'
                      if unreadable_pages else '')
             cursor = db.execute(
