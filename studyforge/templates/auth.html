@@ -7,6 +7,7 @@
   <title>Sign in · StudyForge AI</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <script src="/assets/theme-init.js"></script>
+  <link rel="stylesheet" href="/assets/vendor/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/assets/workspace.css">
   <link rel="stylesheet" href="/assets/auth.css">
   <script src="/assets/auth.js" defer></script>
@@ -14,15 +15,24 @@
 <body class="auth-page">
   <main class="auth-layout">
     <section class="auth-intro" aria-label="StudyForge AI">
-      <a class="auth-brand" href="/login"><img src="/assets/favicon.svg" alt=""><strong>StudyForge AI</strong></a>
-      <div class="auth-welcome">
-        <h1>Your study space.</h1>
-        <p>Ask a question. Work through your notes. Pick up where you left off.</p>
-        <div class="auth-library-note"><span aria-hidden="true">▤</span><p>Your conversations and Library belong to your account.</p></div>
+      <div class="auth-intro-top">
+        <a class="auth-brand" href="/"><img src="/assets/favicon.svg" alt=""><strong>StudyForge AI</strong></a>
+        <button class="public-theme-toggle" id="authThemeToggle" type="button" aria-label="Switch color theme"><i class="bi bi-moon-stars"></i></button>
       </div>
-      <p class="auth-consent">You choose when to share messages and document excerpts with NVIDIA.</p>
+      <div class="auth-welcome">
+        <span class="auth-kicker">One workspace for every course</span>
+        <h1>Keep your thinking in one place.</h1>
+        <p>Talk through difficult ideas, learn from your PDFs, and return to every conversation when you need it.</p>
+        <div class="auth-feature-list">
+          <span><i class="bi bi-chat-square-text"></i> Conversational tutoring</span>
+          <span><i class="bi bi-file-earmark-check"></i> Page-cited PDF answers</span>
+          <span><i class="bi bi-shield-check"></i> Private account Library</span>
+        </div>
+      </div>
+      <p class="auth-consent"><i class="bi bi-lock"></i> You choose when to share messages and document excerpts with NVIDIA.</p>
     </section>
     <section class="auth-panel" aria-labelledby="authHeading">
+      <a class="auth-back" href="/"><i class="bi bi-arrow-left"></i> Back to overview</a>
       <h2 id="authHeading">Welcome back</h2>
       <p class="auth-description" id="authDescription">Sign in to your StudyForge workspace.</p>
       <form id="authForm" aria-describedby="authError">
@@ -39,8 +49,8 @@
           <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" maxlength="128">
         </div>
         <p class="auth-error" id="authError" role="alert" tabindex="-1"></p>
-        <button class="button auth-submit" id="authSubmit" type="submit" disabled>Sign in</button>
-        <p class="field-help" id="authStatus" role="status">Connecting to your workspace…</p>
+        <button class="button auth-submit" id="authSubmit" type="submit" disabled><span>Sign in</span></button>
+        <p class="field-help auth-status" id="authStatus" role="status" aria-live="polite">Connecting to your workspace…</p>
       </form>
       <p class="auth-switch"><span id="switchPrompt">New to StudyForge?</span> <a id="switchLink" href="/register">Create an account</a></p>
     </section>
