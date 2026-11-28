@@ -5,6 +5,13 @@
   let data={conversations:[],documents:[]},chat=null,busy=false,answerMode='auto';
   let pendingMessage='',toastTimer,lastPreview=null,pendingDocIds=[],uploadTasks=[];
   let draftBehavior='chat',draftSearch='auto';
+  let activeTurn=null,failedTurn=null,following=true,lastScrollTop=0,followFrame=0,userScrollUntil=0;
+  const reducedMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function nearBottom(){const box=$('messages');return box.scrollHeight-box.clientHeight-box.scrollTop<100;}
+  function updateJump(){$('jumpLatest').classList.toggle('hidden',following||nearBottom());}
+  function follow(){if(followFrame)return;followFrame=requestAnimationFrame(()=>{followFrame=0;if(following){const box=$('messages');box.scrollTop=box.scrollHeight;lastScrollTop=box.scrollTop;}updateJump();});}
+  function stopForNavigation(){if(activeTurn){activeTurn.controller.abort();activeTurn=null;}busy=false;$('sendButton').disabled=false;$('stopGenerating').classList.add('hidden');}
+
 
   async function api(path,options={}){
     const headers={...H,...(options.headers||{})};
@@ -31,8 +38,8 @@
   }
   async function refreshLists(){const fresh=await api('/api/bootstrap');data={...data,...fresh};renderRecent();renderLibrary();renderSettings();}
   function renderRecent(){const query=$('chatSearch').value.trim().toLocaleLowerCase();const rows=data.conversations.filter(item=>!query||item.title.toLocaleLowerCase().includes(query));$('recentChats').innerHTML=rows.map(item=>`<button class="recent-chat ${chat?.id===item.id?'active':''}" data-chat-id="${item.id}" role="listitem" title="${esc(item.title)}">${esc(item.title)}</button>`).join('')||'<span class="sidebar-label">No conversations yet</span>';}
-  async function openChat(id){chat=await api(`/api/v2/chat/sessions/${id}`);pendingDocIds=[];draftBehavior=chat.behavior;draftSearch=chat.search_mode;sessionStorage.setItem('sf-chat',id);showView('chat');drawChat();renderRecent();}
-  function newChat(){chat=null;pendingDocIds=[];uploadTasks=[];draftBehavior='chat';draftSearch='auto';answerMode='auto';sessionStorage.removeItem('sf-chat');$('messageInput').value='';status('');showView('chat');drawChat();renderRecent();resizeInput();$('messageInput').focus();closeSidebar();}
+  async function openChat(id){stopForNavigation();following=true;failedTurn=null;chat=await api(`/api/v2/chat/sessions/${id}`);pendingDocIds=[];draftBehavior=chat.behavior;draftSearch=chat.search_mode;sessionStorage.setItem('sf-chat',id);showView('chat');drawChat();renderRecent();}
+  function newChat(){stopForNavigation();following=true;failedTurn=null;chat=null;pendingDocIds=[];uploadTasks=[];draftBehavior='chat';draftSearch='auto';answerMode='auto';sessionStorage.removeItem('sf-chat');$('messageInput').value='';status('');showView('chat');drawChat();renderRecent();resizeInput();$('messageInput').focus();closeSidebar();}
   async function ensureChat(consent=false){if(chat)return chat;chat=await api('/api/v2/chat/sessions',{method:'POST',body:JSON.stringify({title:'New conversation',consent,document_ids:pendingDocIds,behavior:draftBehavior,search_mode:draftSearch})});pendingDocIds=[];await refreshLists();return chat;}
 
   function drawChat(){
@@ -81,29 +88,72 @@
     return `<div class="source-list" aria-label="Answer sources">${sources.map(source=>source.type==='web'?`<a href="${esc(source.url)}" target="_blank" rel="noopener noreferrer"><i class="bi bi-globe2"></i>${esc(source.label)} · ${esc(source.title)}<small>${esc(source.published_at||source.retrieved_at||'Date unavailable')}</small></a>`:`<button type="button" data-source-doc="${source.document_id}" data-source-page="${source.page}"><i class="bi bi-file-earmark-text"></i>${esc(source.label)} · ${esc(source.filename)}<small>Page ${source.page}</small></button>`).join('')}</div>`;
   }
   function renderMessages(){
-    const messages=chat?.messages||[];$('emptyChat').classList.toggle('hidden',messages.length>0);[...$('messages').querySelectorAll('.message,.typing')].forEach(node=>node.remove());let lastUser='';
+    const cached=new Map([...$('messages').querySelectorAll('.message[data-message-id]')].map(node=>[node.dataset.messageId,node]));
+    const previousTop=$('messages').scrollTop;const messages=chat?.messages||[];$('emptyChat').classList.toggle('hidden',messages.length>0);[...$('messages').querySelectorAll('.message,.typing')].forEach(node=>node.remove());let lastUser='';
     for(const message of messages){
-      if(message.role==='user')lastUser=message.content;const node=document.createElement('article');node.className=`message ${message.role}`;node.dataset.messageId=message.id;
+      if(message.role==='user')lastUser=message.content;
+      const signature=JSON.stringify([message.role,message.content,message.sources,message.attachments]);
+      const existing=message.id&&cached.get(String(message.id));if(existing&&existing._signature===signature){$('messages').append(existing);continue;}
+      const node=document.createElement('article');node._signature=signature;node.className=`message ${message.role}`;node.dataset.messageId=message.id;
       if(message.role==='user'){
         const attached=(message.attachments||[]).map(item=>`<button class="turn-attachment" type="button" data-source-doc="${item.id}" data-source-page="1"><i class="bi bi-paperclip"></i>${esc(item.filename)} <small>${esc(item.status||'ready')}</small></button>`).join('');
         node.innerHTML=`<div class="message-body">${attached?`<div class="turn-attachments">${attached}</div>`:''}<div>${esc(message.content)}</div></div>`;
       }else node.innerHTML=`<img class="message-avatar" src="/assets/favicon.svg" alt="StudyForge"><div class="message-content"><div class="markdown">${markdown(message.content,message.sources)}</div>${sourceSummary(message)}<div class="message-actions"><button type="button" data-copy-message><i class="bi bi-copy"></i> Copy</button>${lastUser?`<button type="button" data-retry-message="${esc(lastUser)}"><i class="bi bi-arrow-clockwise"></i> Retry</button>`:''}</div></div>`;
       $('messages').append(node);if(message.role==='assistant')enhance(node);
     }
-    requestAnimationFrame(()=>$('messages').scrollTop=$('messages').scrollHeight);
+    if(!following){$('messages').scrollTop=previousTop;lastScrollTop=$('messages').scrollTop;}
+    follow();
   }
-  function showTyping(){const node=document.createElement('div');node.className='message assistant typing';node.innerHTML='<img class="message-avatar" src="/assets/favicon.svg" alt=""><span></span><span></span><span></span>';$('messages').append(node);$('messages').scrollTop=$('messages').scrollHeight;}
-
-  async function ask(text){
-    if(busy||!text.trim())return;await ensureChat(true);busy=true;$('sendButton').disabled=true;status('StudyForge is thinking…');
-    chat.messages.push({role:'user',content:text,sources:[],attachments:selectedIds().map(documentById).filter(Boolean)});drawChat();showTyping();
-    try{await api(`/api/v2/chat/sessions/${chat.id}/messages`,{method:'POST',body:JSON.stringify({text,client_request_id:requestId(),response_mode:answerMode,web_search:draftSearch})});chat=await api(`/api/v2/chat/sessions/${chat.id}`);draftSearch=chat.search_mode;$('messageInput').value='';resizeInput();status('');await refreshLists();drawChat();}
-    catch(error){chat=await api(`/api/v2/chat/sessions/${chat.id}`).catch(()=>chat);drawChat();throw error;}
-    finally{busy=false;$('sendButton').disabled=false;$('messageInput').focus();}
+  function draftNode(){
+    const node=document.createElement('article');node.className='message assistant stream-draft';
+    node.innerHTML='<img class="message-avatar" src="/assets/favicon.svg" alt=""><div class="message-content"><div class="generation-label"><span class="activity-dot" aria-hidden="true"></span><span>Generating · draft not yet saved</span></div><div class="markdown"></div></div>';
+    $('messages').append(node);follow();return node;
+  }
+  async function ask(text,retry=null){
+    if(busy||!text.trim())return;
+    busy=true;$('sendButton').disabled=true;status('Preparing your response…');
+    let turn;
+    try{
+      await ensureChat(true);
+      turn=retry||{sid:chat.id,text,key:requestId(),mode:answerMode,search:draftSearch};
+      turn.controller=new AbortController();activeTurn=turn;failedTurn=null;
+      $('retryGeneration').classList.add('hidden');$('stopGenerating').classList.remove('hidden');
+      chat.messages.push({role:'user',content:text,sources:[],attachments:selectedIds().map(documentById).filter(Boolean)});drawChat();
+      const node=draftNode(),body=node.querySelector('.markdown');let draft='',frame=0,lastPaint=0,paintTimer=0;
+      const current=()=>activeTurn===turn&&chat?.id===turn.sid;
+      const paint=()=>{frame=0;if(!current())return;body.innerHTML=markdown(draft);enhance(body);lastPaint=performance.now();follow();};
+      const schedule=()=>{if(frame||paintTimer)return;const delay=Math.max(0,80-(performance.now()-lastPaint));paintTimer=setTimeout(()=>{paintTimer=0;frame=requestAnimationFrame(paint);},delay);};
+      status('StudyForge is generating…');$('messageInput').value='';resizeInput();
+      try{
+        const response=await fetch(`/api/v2/chat/sessions/${turn.sid}/messages/stream`,{method:'POST',credentials:'same-origin',headers:{...H,'Content-Type':'application/json'},signal:turn.controller.signal,body:JSON.stringify({text:turn.text,client_request_id:turn.key,response_mode:turn.mode,web_search:turn.search})});
+        if(!response.ok){const error=await response.json();if(response.status===401)location.replace('/login');throw new Error(error.error?.message||'Could not start the response.');}
+        await StudyForgeStream.read(response,(kind,value)=>{
+          if(!current())return;
+          if(kind==='delta'){draft+=value.text;schedule();}
+          else if(kind==='reset'){draft='';body.replaceChildren();status(value.message);}
+          else if(kind==='status')status(value.message);
+          else if(kind==='error')throw new Error(value.message);
+          else if(kind==='complete')draft=value.message;
+        });
+        if(current()){
+          chat=await api(`/api/v2/chat/sessions/${turn.sid}`);draftSearch=chat.search_mode;drawChat();status('Response saved.');await refreshLists();
+        }
+      }finally{clearTimeout(paintTimer);cancelAnimationFrame(frame);}
+    }catch(error){
+      if(turn&&activeTurn===turn&&chat?.id===turn.sid){
+        // A disconnect can race the final commit. Reconcile with authoritative history.
+        chat=await api(`/api/v2/chat/sessions/${turn.sid}`).catch(()=>chat);drawChat();
+        failedTurn=turn;$('retryGeneration').classList.remove('hidden');
+        status(error.name==='AbortError'?'Generation stopped. Retry checks for a saved answer before generating again.':error.message,true);
+      }else if(!turn)status(error.message,true);
+    }finally{
+      if(!turn||activeTurn===turn){activeTurn=null;busy=false;$('sendButton').disabled=false;if(document.activeElement===$('stopGenerating'))$('messageInput').focus();$('stopGenerating').classList.add('hidden');}
+    }
   }
   async function send(text){text=text.trim();if(!text||busy)return;if(!chat||!chat.consent){pendingMessage=text;$('consentDialog').showModal();return;}await ask(text);}
   async function consentAndSend(){const text=pendingMessage;pendingMessage='';if(!text)return;if(!chat)await ensureChat(true);else if(!chat.consent)chat=await api(`/api/v2/chat/sessions/${chat.id}`,{method:'PATCH',body:JSON.stringify({consent:true})});await ask(text);}
   async function updateDocuments(ids){
+    if(busy){notify('Stop generation before changing attachments.');return;}
     ids=[...new Set(ids.map(Number))];
     if(chat)chat=await api(`/api/v2/chat/sessions/${chat.id}/documents`,{method:'PATCH',body:JSON.stringify({document_ids:ids})});else pendingDocIds=ids;
     drawChat();status('Attachments saved.');
@@ -138,6 +188,18 @@
   function resizeInput(){const input=$('messageInput');input.style.height='auto';input.style.height=Math.min(180,input.scrollHeight)+'px';}
 
   function bind(){
+    $('stopGenerating').addEventListener('click',()=>activeTurn?.controller.abort());
+    $('retryGeneration').addEventListener('click',()=>{if(failedTurn&&chat?.id===failedTurn.sid)act(()=>ask(failedTurn.text,failedTurn));});
+    $('jumpLatest').addEventListener('click',()=>{following=true;$('messages').scrollTo({top:$('messages').scrollHeight,behavior:reducedMotion()?'auto':'smooth'});$('jumpLatest').classList.add('hidden');});
+    $('messages').addEventListener('scroll',()=>{const top=$('messages').scrollTop;if(top<lastScrollTop-2&&performance.now()<userScrollUntil)following=false;else if(nearBottom())following=true;lastScrollTop=top;updateJump();},{passive:true});
+    $('messages').addEventListener('wheel',event=>{userScrollUntil=performance.now()+800;if(event.deltaY<0)following=false;},{passive:true});
+    let touchY=0;$('messages').addEventListener('touchstart',event=>{touchY=event.touches[0].clientY;},{passive:true});
+    $('messages').addEventListener('touchmove',event=>{userScrollUntil=performance.now()+800;if(event.touches[0].clientY>touchY+2)following=false;touchY=event.touches[0].clientY;},{passive:true});
+    $('messages').addEventListener('pointerdown',()=>{userScrollUntil=performance.now()+800;},{passive:true});
+    $('messages').addEventListener('pointermove',event=>{if(event.buttons)userScrollUntil=performance.now()+800;},{passive:true});
+    $('messages').addEventListener('keydown',event=>{if(['ArrowUp','PageUp','Home','ArrowDown','PageDown','End',' '].includes(event.key))userScrollUntil=performance.now()+800;});
+    new ResizeObserver(follow).observe($('messages'));
+
     $('logout').addEventListener('click',()=>act(async()=>{await api('/api/auth/logout',{method:'POST'});sessionStorage.removeItem('sf-chat');document.body.replaceChildren();location.replace('/login');}));
     $('newChat').addEventListener('click',newChat);$('chatSearch').addEventListener('input',renderRecent);$('recentChats').addEventListener('click',e=>{const button=e.target.closest('[data-chat-id]');if(button)act(()=>openChat(button.dataset.chatId));});
     document.querySelectorAll('[data-view]').forEach(button=>button.addEventListener('click',()=>showView(button.dataset.view)));

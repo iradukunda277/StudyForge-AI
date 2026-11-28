@@ -19,3 +19,12 @@
 @media(min-width:821px){.sidebar-close{display:none}}
 @media(max-width:820px){.chat-header{padding-left:56px}.page-view{padding-top:65px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;scroll-behavior:auto!important;transition:none!important}}
+
+/* Streaming updates are frame batched; automatic follow never animates per token. */
+.messages{overscroll-behavior:contain;overflow-anchor:none;scroll-behavior:auto;scrollbar-gutter:stable;padding-bottom:245px}
+.stream-controls{display:flex;justify-content:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.stream-controls .button{padding:7px 12px;font-size:11px;box-shadow:var(--shadow)}
+.generation-label{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:11px;margin-bottom:12px}
+.activity-dot{width:7px;height:7px;border-radius:50%;background:var(--primary);animation:stream-pulse 1.2s ease-in-out infinite}
+@keyframes stream-pulse{50%{opacity:.3}}
+.stream-draft .markdown{min-height:24px}
