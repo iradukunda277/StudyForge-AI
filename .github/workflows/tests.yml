@@ -1,16 +1,39 @@
 name: Python compatibility
-on: [push, pull_request]
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compatibility-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
+    name: Compatibility (${{ matrix.os }}, Python ${{ matrix.python }})
+    timeout-minutes: 20
     strategy:
+      fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
         python: ['3.11', '3.13']
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install -r requirements.txt
-      - run: python -m pytest -q --basetemp ci-tests
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install application and test dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run complete isolated suite
+        run: python -m pytest -q --basetemp ci-tests
