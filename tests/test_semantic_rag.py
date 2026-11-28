@@ -101,7 +101,8 @@ def test_nvidia_embedding_payload_separates_passage_and_query(monkeypatch):
     monkeypatch.setenv('STUDYFORGE_AI_BASE_URL', 'https://integrate.api.nvidia.com/v1')
     monkeypatch.setenv('STUDYFORGE_AI_API_KEY', 'offline-fixture-key')
     monkeypatch.setenv('STUDYFORGE_EMBEDDING_PROVIDER', 'openai')
-    monkeypatch.setenv('STUDYFORGE_EMBEDDING_MODEL', 'nvidia/nemotron-3-embed-1b')
+    monkeypatch.setenv('STUDYFORGE_EMBEDDING_MODEL', 'nvidia/nemotron-3.5-embed-1b')
+    monkeypatch.setenv('STUDYFORGE_EMBEDDING_DIMENSIONS', '2048')
     seen = []
     original = httpx.Client
 
@@ -116,4 +117,43 @@ def test_nvidia_embedding_payload_separates_passage_and_query(monkeypatch):
     providers.embeddings(['indexed course passage'])
     providers.query_embedding('paraphrased student question')
     assert [body['input_type'] for body in seen] == ['passage', 'query']
-    assert all(body['truncate'] == 'END' and body['encoding_format'] == 'float' for body in seen)
+    assert all(body['truncate'] == 'END' and body['encoding_format'] == 'float'
+               and body['dimensions'] == 2048 for body in seen)
+
+
+def test_same_dimension_old_and_new_nvidia_vectors_are_never_mixed(
+    client, same_origin_headers, monkeypatch,
+):
+    document = client.post('/api/v2/documents', headers=same_origin_headers,
+        files={'file': ('namespace.pdf', text_pdf([
+            'Older model namespace evidence about copper conductivity.',
+            'Replacement model namespace evidence about xylem water transport.',
+        ]))}).json()
+    old_namespace = 'nvidia:endpoint:nvidia/nemotron-3-embed-1b:native:passage-query-v1'
+    new_namespace = 'nvidia:endpoint:nvidia/nemotron-3.5-embed-1b:2048:passage-query-v1'
+    old_vector = [1.0] + [0.0] * 2047
+    with core.connect() as db:
+        chunks = db.execute('SELECT id FROM chunks WHERE document_id=? ORDER BY page',
+                            (document['id'],)).fetchall()
+        for chunk in chunks:
+            db.execute('INSERT INTO embeddings VALUES(?,?,?,?)',
+                       (chunk['id'], old_namespace, 2048, json.dumps(old_vector)))
+
+    new_vector = [0.0, 1.0] + [0.0] * 2046
+    monkeypatch.setattr(providers, 'embeddings_configured', lambda: True)
+    monkeypatch.setattr(providers, 'embedding_namespace', lambda: new_namespace)
+    monkeypatch.setattr(providers, 'embeddings',
+                        lambda texts, purpose='document': [new_vector for _ in texts])
+    monkeypatch.setattr(providers, 'query_embedding', lambda text: new_vector)
+    with core.connect() as db:
+        record = db.execute('SELECT user_id,course_id FROM documents WHERE id=?',
+                            (document['id'],)).fetchone()
+    sources, mode = rag.retrieve(record['user_id'], record['course_id'], 'xylem water',
+                                 [document['id']], consent=True)
+    assert mode.startswith('semantic API embeddings')
+    assert sources and all(item['embedding_model'] == new_namespace for item in sources)
+    with core.connect() as db:
+        counts = dict(db.execute('''SELECT model,COUNT(*) FROM embeddings e JOIN chunks ch
+            ON ch.id=e.chunk_id WHERE ch.document_id=? AND model IN (?,?) GROUP BY model''',
+            (document['id'], old_namespace, new_namespace)).fetchall())
+    assert counts == {old_namespace: 2, new_namespace: 2}
