@@ -65,7 +65,7 @@
 
         <div class="attachment-strip" id="attachmentStrip" aria-label="Attached documents"></div>
 
-        <div class="messages" id="messages" aria-live="polite">
+        <div class="messages" id="messages" aria-label="Messages" tabindex="0">
           <div class="empty-chat" id="emptyChat">
             <img src="/assets/favicon.svg" alt="" class="assistant-mark">
             <h1>Hey! What would you like help with today?</h1>
@@ -74,6 +74,7 @@
         </div>
 
         <div class="composer-wrap">
+          <div class="stream-controls"><button type="button" class="button secondary hidden" id="jumpLatest">Jump to latest <span aria-hidden="true">↓</span></button><button type="button" class="button secondary hidden" id="stopGenerating">Stop generating</button><button type="button" class="button secondary hidden" id="retryGeneration">Retry response</button></div>
           <div class="composer-status" id="composerStatus" role="status"></div>
           <form class="composer" id="chatForm">
             <textarea id="messageInput" rows="1" maxlength="4000" placeholder="Ask anything…" aria-label="Message StudyForge" required></textarea>
@@ -155,6 +156,7 @@
   <script src="/assets/vendor/purify.min.js"></script>
   <script src="/assets/vendor/katex.min.js"></script>
   <script src="/assets/vendor/highlight.min.js"></script>
+  <script src="/assets/stream.js"></script>
   <script src="/assets/workspace.js"></script>
 </body>
 </html>

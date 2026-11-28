@@ -9,14 +9,14 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import auth, chat, core, jobs, providers, websearch
+from . import auth, chat, chat_streaming, core, jobs, providers, websearch
 
 
 app=FastAPI(title='StudyForge AI',version='4.0',docs_url='/api/docs')
@@ -118,7 +118,7 @@ async def security_and_session(request:Request,call_next):
                 raise providers.ServiceError('csrf_failed','Your form expired. Refresh the page and try again.',403)
         if path.startswith('/api/') and request.state.uid:
             await run_in_threadpool(auth.consume_rate,client_ip(request),'api-ip',180)
-            if path.endswith('/messages') or path=='/api/v2/ai/check':
+            if path.endswith(('/messages','/messages/stream')) or path=='/api/v2/ai/check':
                 await run_in_threadpool(auth.consume_rate,client_ip(request),'ai-ip',60)
         response=await call_next(request)
     except providers.ServiceError as exc:
@@ -301,6 +301,15 @@ def delete_chat(sid:str,user:str=Depends(uid)):
 def chat_message(sid:str,payload:ChatMessage,user:str=Depends(uid)):
     rate_limit(user);return chat.respond(user,sid,payload.text,payload.client_request_id,
                                          payload.response_mode,payload.web_search)
+
+
+@app.post('/api/v2/chat/sessions/{sid}/messages/stream')
+async def stream_message(sid:str,payload:ChatMessage,request:Request,user:str=Depends(uid)):
+    await run_in_threadpool(rate_limit,user)
+    events=await run_in_threadpool(chat_streaming.prepare,user,sid,payload.text,
+        payload.client_request_id,payload.response_mode,payload.web_search,request.state.session_token)
+    return StreamingResponse(events,media_type='text/event-stream',headers={
+        'Cache-Control':'no-store','X-Accel-Buffering':'no'})
 
 
 @app.get('/api/v2/web-search/status')
