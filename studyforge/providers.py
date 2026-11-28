@@ -423,19 +423,27 @@ def _openai_chat_json(system,messages,schema=None):
 def embedding_model():
     if embedding_provider()=='gemini':return os.getenv('STUDYFORGE_GEMINI_EMBEDDING_MODEL','gemini-embedding-2').strip()
     if embedding_provider()=='local':return 'local-lexical-hash-v1:512'
-    default='nvidia/nemotron-3-embed-1b' if is_nvidia() else 'text-embedding-3-small'
+    default='nvidia/nemotron-3.5-embed-1b' if is_nvidia() else 'text-embedding-3-small'
     return os.getenv('STUDYFORGE_EMBEDDING_MODEL', default).strip()
 
 
 def embedding_dimensions():
     value=os.getenv('STUDYFORGE_EMBEDDING_DIMENSIONS','').strip()
-    if not value:return None
+    if not value:
+        # The approved NVIDIA replacement is always pinned explicitly, including
+        # installations that rely on the server-side default model.
+        return 2048 if embedding_model()=='nvidia/nemotron-3.5-embed-1b' else None
     try:
         dimensions=int(value)
-        if not 8<=dimensions<=8192:raise ValueError()
+        if embedding_model()=='nvidia/nemotron-3.5-embed-1b':
+            if not 128<=dimensions<=2048:raise ValueError()
+        elif not 8<=dimensions<=8192:raise ValueError()
         return dimensions
     except ValueError:
-        raise ServiceError('provider_config','Embedding dimensions must be an integer between 8 and 8192.') from None
+        if embedding_model()=='nvidia/nemotron-3.5-embed-1b':
+            message='Nemotron 3.5 embedding dimensions must be an integer between 128 and 2048.'
+        else:message='Embedding dimensions must be an integer between 8 and 8192.'
+        raise ServiceError('provider_config',message) from None
 
 
 def embeddings(texts, purpose='document'):

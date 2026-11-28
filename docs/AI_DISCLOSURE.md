@@ -8,7 +8,7 @@ After explicit consent in each conversation, StudyForge uses NVIDIA-hosted model
 the OpenAI-compatible NIM API:
 
 - Generation: `nvidia/nemotron-3.5-lightning-30b-a3b`
-- Embeddings: `nvidia/nemotron-3-embed-1b`
+- Embeddings: `nvidia/nemotron-3.5-embed-1b` (explicit 2048 dimensions)
 
 General chat sends the student's message and recent conversation context. A grounded turn
 additionally sends only retrieved excerpts from documents selected in that conversation.

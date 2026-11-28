@@ -85,7 +85,9 @@ transport artifact; citation validation remains deterministic and server-side.
    similarity and 15% lexical overlap; broad requests sample page-owned topics.
 7. Return filename, physical page, excerpt, score, model namespace, offsets, and hash.
 
-The verified semantic model is `nvidia/nemotron-3-embed-1b` with native 2048 dimensions.
+The verified semantic model is `nvidia/nemotron-3.5-embed-1b` with an explicitly pinned
+2048-dimensional output. Passage and query modes have separate roles, and the persisted
+namespace includes the endpoint, model ID, dimension, and asymmetric-mode version.
 Live vectors persisted for both pages of the privacy-safe calculus PDF and were reused.
 Provider availability errors fall back to truthfully labeled lexical retrieval.
 
