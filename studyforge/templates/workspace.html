@@ -18,7 +18,7 @@
     <aside class="sidebar" id="sidebar" aria-label="Main navigation">
       <div class="brand-row">
         <img src="/assets/favicon.svg" alt="" class="brand-logo">
-        <strong>StudyForge AI</strong>
+        <span class="brand-copy"><strong>StudyForge</strong><small>AI study space</small></span>
         <button class="icon-button sidebar-close" id="sidebarClose" aria-label="Close navigation"><i class="bi bi-x-lg"></i></button>
       </div>
 
@@ -67,9 +67,15 @@
 
         <div class="messages" id="messages" aria-label="Messages" tabindex="0">
           <div class="empty-chat" id="emptyChat">
-            <img src="/assets/favicon.svg" alt="" class="assistant-mark">
-            <h1>Hey! What would you like help with today?</h1>
-            <p>Ask anything, or attach a document for page-cited answers.</p>
+            <div class="empty-mark-wrap"><img src="/assets/favicon.svg" alt="" class="assistant-mark"></div>
+            <p class="empty-kicker">Your next study session</p>
+            <h1>What are you learning today?</h1>
+            <p>Ask a question, work through a concept, or attach a document for page-cited answers.</p>
+            <div class="prompt-starters" aria-label="Example prompts">
+              <button type="button" data-starter="Explain a difficult concept step by step">Explain a concept <i class="bi bi-arrow-up-right"></i></button>
+              <button type="button" data-starter="Quiz me on the key ideas in my attached notes">Quiz me on my notes <i class="bi bi-arrow-up-right"></i></button>
+              <button type="button" data-starter="Help me build a focused study plan">Build a study plan <i class="bi bi-arrow-up-right"></i></button>
+            </div>
           </div>
         </div>
 
@@ -95,13 +101,14 @@
       </section>
 
       <section class="view page-view" id="libraryView" aria-label="Library">
-        <header class="page-header"><div><span class="eyebrow">YOUR SOURCES</span><h1>Library</h1><p>Upload once, then attach a document to any conversation.</p></div><label class="button upload-button"><i class="bi bi-upload"></i> Upload document<input id="libraryUpload" type="file" accept=".pdf,.docx,.txt,.md,.csv,.py,.js"></label></header>
+        <header class="page-header"><div><span class="eyebrow">Your learning sources</span><h1>Library</h1><p>Upload once, then bring the same source into any conversation.</p></div><label class="button upload-button"><i class="bi bi-cloud-arrow-up"></i> Upload document<input id="libraryUpload" type="file" accept=".pdf,.docx,.txt,.md,.csv,.py,.js"></label></header>
+        <p class="library-status" id="libraryStatus" role="status" aria-live="polite"></p>
         <label class="page-search"><i class="bi bi-search"></i><input id="librarySearch" type="search" placeholder="Search documents"></label>
         <div class="document-list" id="documentList"></div>
       </section>
 
       <section class="view page-view" id="jobsView" aria-label="Student Jobs">
-        <header class="page-header"><div><span class="eyebrow">SOURCED OPPORTUNITIES</span><h1>Student Jobs</h1><p>Search real listings from the configured provider. StudyForge never applies for you.</p></div></header>
+        <header class="page-header"><div><span class="eyebrow">Opportunities from verified sources</span><h1>Student Jobs</h1><p>Search real listings from the configured provider. StudyForge never applies for you.</p></div></header>
         <form class="job-filters" id="jobsForm">
           <label>Keywords<input id="jobQuery" placeholder="Python, data, research"></label>
           <label>Skills<input id="jobSkills" placeholder="Python, SQL, French"></label>
@@ -115,7 +122,7 @@
       </section>
 
       <section class="view page-view" id="settingsView" aria-label="Settings">
-        <header class="page-header"><div><span class="eyebrow">PRIVATE LOCAL WORKSPACE</span><h1>Settings</h1><p>Provider checks and data controls for this browser workspace.</p></div></header>
+        <header class="page-header"><div><span class="eyebrow">Your private workspace</span><h1>Settings</h1><p>Provider checks, appearance, and data controls for this account.</p></div></header>
         <div class="settings-grid">
           <article class="settings-card"><i class="bi bi-stars"></i><h2>NVIDIA AI</h2><p id="aiStatus">Checking configuration…</p><button class="button secondary" id="checkAI">Check connection</button></article>
           <article class="settings-card"><i class="bi bi-globe2"></i><h2>Web search</h2><p id="webSearchStatus">Checking configuration…</p></article>
@@ -127,7 +134,7 @@
     </main>
 
     <aside class="preview-panel hidden" id="previewPanel" aria-label="Document preview">
-      <header><div><span class="eyebrow">DOCUMENT</span><strong id="previewTitle">Preview</strong><small id="previewPage"></small></div><button class="icon-button" id="closePreview" aria-label="Close preview"><i class="bi bi-x-lg"></i></button></header>
+      <header><div><span class="eyebrow">Source preview</span><strong id="previewTitle">Preview</strong><small id="previewPage"></small></div><button class="icon-button" id="closePreview" aria-label="Close preview"><i class="bi bi-x-lg"></i></button></header>
       <div class="preview-content" id="previewContent"><p>Select an attached document or citation to preview it here.</p></div>
     </aside>
   </div>
@@ -143,7 +150,7 @@
 
   <dialog id="libraryDialog" class="dialog wide-dialog">
     <form method="dialog" id="libraryPickerForm">
-      <div class="dialog-header"><div><span class="eyebrow">REUSABLE SOURCES</span><h2>Choose from Library</h2></div><button value="cancel" class="icon-button" aria-label="Close"><i class="bi bi-x-lg"></i></button></div>
+      <div class="dialog-header"><div><span class="eyebrow">Reusable sources</span><h2>Choose from Library</h2></div><button value="cancel" class="icon-button" aria-label="Close"><i class="bi bi-x-lg"></i></button></div>
       <input id="libraryPickerSearch" class="dialog-search" type="search" placeholder="Search documents">
       <div id="libraryPickerList" class="picker-list"></div>
       <div class="dialog-actions"><button value="cancel" class="button secondary">Cancel</button><button value="attach" class="button" id="attachSelected">Attach selected</button></div>

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#F7F8FE">
+  <title>StudyForge AI · Learn with context</title>
+  <meta name="description" content="A private AI study space for conversational tutoring, page-cited document learning, and student job discovery.">
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <script src="/assets/theme-init.js"></script>
+  <link rel="stylesheet" href="/assets/vendor/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/assets/workspace.css">
+  <link rel="stylesheet" href="/assets/landing.css">
+  <script src="/assets/landing.js" defer></script>
+</head>
+<body class="landing-page">
+  <header class="landing-header">
+    <a class="landing-brand" href="/" aria-label="StudyForge AI home"><img src="/assets/favicon.svg" alt=""><span><strong>StudyForge</strong><small>AI study space</small></span></a>
+    <nav aria-label="Account actions">
+      <button class="public-theme-toggle" id="landingThemeToggle" type="button" aria-label="Switch color theme"><i class="bi bi-moon-stars"></i></button>
+      <a class="landing-signin" href="/login">Sign in</a>
+      <a class="button landing-create" href="/register">Create account</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="landing-hero">
+      <div class="hero-copy">
+        <p class="hero-kicker"><span></span> A focused workspace for students</p>
+        <h1>Learn with context.<br>Move forward with confidence.</h1>
+        <p class="hero-lede">StudyForge keeps tutoring, course documents, and your next opportunity in one clear workspace—so every question starts where you left off.</p>
+        <div class="hero-actions"><a class="button hero-primary" href="/register">Start learning</a><a class="hero-secondary" href="/login">Continue your workspace <i class="bi bi-arrow-right"></i></a></div>
+        <ul class="hero-trust" aria-label="StudyForge benefits"><li><i class="bi bi-shield-check"></i> Private by account</li><li><i class="bi bi-file-earmark-text"></i> Page-cited answers</li><li><i class="bi bi-lightning-charge"></i> Live AI responses</li></ul>
+      </div>
+
+      <div class="study-canvas" aria-label="Preview of a StudyForge learning session">
+        <div class="canvas-rail">
+          <img src="/assets/favicon.svg" alt="">
+          <span class="rail-active"><i class="bi bi-chat-square-text"></i></span>
+          <span><i class="bi bi-bookshelf"></i></span>
+          <span><i class="bi bi-briefcase"></i></span>
+          <span class="rail-bottom"><i class="bi bi-gear"></i></span>
+        </div>
+        <div class="canvas-main">
+          <div class="canvas-top"><span>Calculus II review</span><small>Study &amp; Learn</small></div>
+          <div class="canvas-thread">
+            <div class="canvas-question">Why does integration by parts work?</div>
+            <div class="canvas-answer"><img src="/assets/favicon.svg" alt=""><div><strong>Start from the product rule.</strong><p>If we integrate both sides, we can rearrange the terms to isolate the integral we want.</p><span class="canvas-citation">S1 · calculus-notes.pdf <small>Page 14</small></span></div></div>
+          </div>
+          <div class="canvas-composer"><span>Ask a follow-up…</span><i class="bi bi-arrow-up-circle-fill"></i></div>
+        </div>
+        <aside class="canvas-source"><div class="source-top"><span>Source preview</span><small>Page 14 of 38</small></div><div class="paper-lines"><strong>7.2 Integration by parts</strong><span></span><span></span><span class="highlight"></span><span></span><span></span><em>∫u dv = uv − ∫v du</em><span></span></div></aside>
+      </div>
+    </section>
+
+    <section class="learning-flow" aria-labelledby="flowHeading">
+      <div class="flow-heading"><p>One continuous workflow</p><h2 id="flowHeading">From a difficult question to a useful next step.</h2></div>
+      <div class="flow-track">
+        <article><span class="flow-icon"><i class="bi bi-chat-dots"></i></span><div><h3>Talk it through</h3><p>Ask naturally, switch into Study &amp; Learn mode, and see answers form as NVIDIA streams them.</p></div></article>
+        <article><span class="flow-icon teal"><i class="bi bi-file-earmark-check"></i></span><div><h3>Ground it in your sources</h3><p>Reuse documents from your Library and open physical-page citations beside the conversation.</p></div></article>
+        <article><span class="flow-icon violet"><i class="bi bi-briefcase"></i></span><div><h3>Connect learning to work</h3><p>Search real student-friendly roles from the configured jobs provider without automated applications.</p></div></article>
+      </div>
+    </section>
+
+    <section class="privacy-band">
+      <div><i class="bi bi-fingerprint"></i><span><strong>Your study history stays separated by account.</strong><small>Authentication, document ownership, consent, and server-held provider credentials remain part of every request.</small></span></div>
+      <a href="/register">Create your private workspace <i class="bi bi-arrow-right"></i></a>
+    </section>
+  </main>
+
+  <footer class="landing-footer"><a class="landing-brand compact" href="/"><img src="/assets/favicon.svg" alt=""><strong>StudyForge AI</strong></a><p>Built for focused learning, careful sourcing, and student momentum.</p><div><a href="/login">Sign in</a><a href="/register">Create account</a></div></footer>
+</body>
+</html>

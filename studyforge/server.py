@@ -42,6 +42,7 @@ class RequestBodyLimit:
 app.add_middleware(RequestBodyLimit)
 STATIC=Path(__file__).resolve().parent/'static'
 HTML=Path(__file__).resolve().parent/'templates'/'workspace.html'
+LANDING=HTML.parent/'landing.html'
 app.mount('/assets',StaticFiles(directory=str(STATIC)),name='assets')
 core.init()
 
@@ -153,7 +154,7 @@ async def security_and_session(request:Request,call_next):
 
 @app.get('/',include_in_schema=False)
 def index(request:Request):
-    if not request.state.uid:return RedirectResponse('/login',status_code=303)
+    if not request.state.uid:return HTMLResponse(LANDING.read_text(encoding='utf-8'))
     return HTMLResponse(HTML.read_text(encoding='utf-8'))
 
 

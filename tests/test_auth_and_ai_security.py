@@ -114,7 +114,9 @@ def test_https_session_cookie_is_secure(client):
 def test_anonymous_and_legacy_cookies_cannot_read_private_apis(client):
     with TestClient(app) as browser:
         browser.cookies.set('sf_guest','old-or-forged-guest-cookie')
-        assert browser.get('/',follow_redirects=False).headers['location']=='/login'
+        landing=browser.get('/',follow_redirects=False)
+        assert landing.status_code==200 and 'Learn with context' in landing.text
+        assert '/login' in landing.text and '/register' in landing.text
         for path in ('/api/bootstrap','/api/v2/chat/sessions','/api/v2/documents','/api/v2/jobs/preferences','/api/v2/workspace/export'):
             response=browser.get(path)
             assert response.status_code==401,(path,response.text)

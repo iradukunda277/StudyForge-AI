@@ -160,9 +160,10 @@
   }
   async function upload(file,attachToChat=true){
     if(!file)return;const task={name:file.name,status:'processing'};uploadTasks.push(task);renderAttachments();status(`Uploading and indexing ${file.name}…`);
+    if(!attachToChat&&$('libraryStatus')){$('libraryStatus').textContent=`Uploading and indexing ${file.name}…`;$('libraryStatus').classList.remove('error');}
     const form=new FormData();form.append('file',file);
-    try{const uploaded=await api('/api/v2/documents',{method:'POST',body:form});task.status='ready';await refreshLists();if(attachToChat)await updateDocuments([...selectedIds(),uploaded.id]);notify(uploaded.reused?'Existing Library copy attached.':uploaded.status_message||'Document indexed and added to Library.');uploadTasks=uploadTasks.filter(item=>item!==task);renderAttachments();}
-    catch(error){task.status='failed';renderAttachments();throw error;}
+    try{const uploaded=await api('/api/v2/documents',{method:'POST',body:form});task.status='ready';await refreshLists();if(attachToChat)await updateDocuments([...selectedIds(),uploaded.id]);const message=uploaded.reused?'Existing Library copy reused.':uploaded.status_message||'Document indexed and added to Library.';notify(message);if(!attachToChat&&$('libraryStatus'))$('libraryStatus').textContent=message;uploadTasks=uploadTasks.filter(item=>item!==task);renderAttachments();}
+    catch(error){task.status='failed';renderAttachments();if(!attachToChat&&$('libraryStatus')){$('libraryStatus').textContent=error.message||'The document could not be uploaded.';$('libraryStatus').classList.add('error');}throw error;}
   }
 
   function renderPicker(){const query=$('libraryPickerSearch').value.trim().toLocaleLowerCase(),selected=new Set(selectedIds());$('libraryPickerList').innerHTML=data.documents.filter(doc=>!query||doc.filename.toLocaleLowerCase().includes(query)).map(doc=>`<label class="picker-row"><input type="checkbox" value="${doc.id}" ${selected.has(doc.id)?'checked':''}><span><strong>${esc(doc.filename)}</strong><small>${doc.pages} page${doc.pages===1?'':'s'} · ${esc(doc.status||'ready')}</small></span></label>`).join('')||'<div class="empty-list">No matching documents.</div>';}
@@ -204,6 +205,7 @@
     $('newChat').addEventListener('click',newChat);$('chatSearch').addEventListener('input',renderRecent);$('recentChats').addEventListener('click',e=>{const button=e.target.closest('[data-chat-id]');if(button)act(()=>openChat(button.dataset.chatId));});
     document.querySelectorAll('[data-view]').forEach(button=>button.addEventListener('click',()=>showView(button.dataset.view)));
     $('chatForm').addEventListener('submit',e=>{e.preventDefault();act(()=>send($('messageInput').value));});$('messageInput').addEventListener('input',resizeInput);$('messageInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('chatForm').requestSubmit();}});
+    $('emptyChat').addEventListener('click',e=>{const starter=e.target.closest('[data-starter]');if(!starter)return;$('messageInput').value=starter.dataset.starter;resizeInput();$('messageInput').focus();});
     $('consentForm').addEventListener('submit',e=>{if(e.submitter?.value==='confirm')act(consentAndSend);else pendingMessage='';});
     $('attachButton').addEventListener('click',()=>{const menu=$('attachmentMenu'),hidden=menu.classList.toggle('hidden');$('attachButton').setAttribute('aria-expanded',String(!hidden));});$('chatUpload').addEventListener('change',e=>act(()=>upload(e.target.files[0],true)).finally(()=>{e.target.value='';$('attachmentMenu').classList.add('hidden');}));$('libraryUpload').addEventListener('change',e=>act(()=>upload(e.target.files[0],false)).finally(()=>e.target.value=''));
     $('chooseLibrary').addEventListener('click',()=>{renderPicker();$('libraryDialog').showModal();$('attachmentMenu').classList.add('hidden');});$('libraryPickerSearch').addEventListener('input',renderPicker);$('libraryPickerForm').addEventListener('submit',e=>{if(e.submitter?.value==='attach')act(()=>updateDocuments([...$('libraryPickerList').querySelectorAll('input:checked')].map(input=>input.value)));});
